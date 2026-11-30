@@ -500,3 +500,14 @@ def test_dataset_toml_resolution(tmp_path):
     assert "resolution = 768" in t and "min_bucket_reso = 384" in t and "max_bucket_reso = 1152" in t
     t = lora.dataset_toml(tmp_path, 5)
     assert "min_bucket_reso = 512" in t and "max_bucket_reso = 1536" in t
+
+
+def test_lora_name_without_extension(tmp_path):
+    from illustgen.character import Character
+    d = tmp_path / "c"
+    d.mkdir()
+    (d / "character.yaml").write_text(
+        "name: c\nsource: original\nage: 25\nappearance: 1girl\nlora:\n  - name: c_oc\n    strength: 0.9\n",
+        encoding="utf-8")
+    ch = Character.load(d)
+    assert ch.lora[0]["name"] == "c_oc.safetensors"

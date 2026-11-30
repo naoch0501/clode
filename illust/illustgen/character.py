@@ -76,6 +76,9 @@ class Character:
                 float(entry.get("strength", 0.8))
             except (TypeError, ValueError, AttributeError):
                 raise ConfigFileError(f"{path} の lora の strength は数字にしてください。") from None
+            name = str(entry.get("name") or "")
+            if name and not name.endswith(".safetensors"):
+                entry["name"] = name + ".safetensors"  # 拡張子を省いて書いても使えるようにする
         refs = [(base / p).resolve() for p in data.get("reference_images", [])]
         age = data.get("age")
         return cls(
