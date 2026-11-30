@@ -204,6 +204,9 @@ def prepare_style(style_dir: Path, style: Style, trigger: str, tagger=None) -> P
 
 # --- 学習 ----------------------------------------------------------------------
 def dataset_toml(image_dir: Path, repeats: int, resolution: int = 1024) -> str:
+    """resolution を下げると、学習で使う VRAM が減る（768〜1024 が目安）。"""
+    min_reso = max(256, (resolution // 2) // 64 * 64)
+    max_reso = min(1536, int(resolution * 1.5) // 64 * 64)
     return f'''[general]
 caption_extension = ".txt"
 shuffle_caption = false
@@ -213,8 +216,8 @@ keep_tokens = 1
 resolution = {resolution}
 batch_size = 1
 enable_bucket = true
-min_bucket_reso = 512
-max_bucket_reso = 1536
+min_bucket_reso = {min_reso}
+max_bucket_reso = {max_reso}
 bucket_reso_steps = 64
 
   [[datasets.subsets]]

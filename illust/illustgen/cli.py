@@ -387,7 +387,7 @@ def cmd_lora_train(args, cfg) -> None:
         sys.exit(f"学習の元にするモデルがありません: {base}")
     repeats = args.repeats or lora.auto_repeats(len(images), args.epochs, 2000 if is_style else 1600)
     toml_path = char_dir / "lora" / "dataset.toml"
-    toml_path.write_text(lora.dataset_toml(dataset, repeats), encoding="utf-8")
+    toml_path.write_text(lora.dataset_toml(dataset, repeats, args.resolution), encoding="utf-8")
     out_dir = comfy_models / "loras"
     cmd = lora.train_command(repo_root, base, toml_path, out_dir, trigger, args.epochs, args.dim, args.lr,
                              char_dir / "lora" / "logs")
@@ -512,6 +512,8 @@ def main(argv=None) -> None:
     p.add_argument("--epochs", type=int, default=10)
     p.add_argument("--repeats", type=int, help="1 エポックで各画像を何回使うか（省略時は自動）")
     p.add_argument("--dim", type=int, default=16, help="LoRA の大きさ (network_dim)")
+    p.add_argument("--resolution", type=int, default=1024,
+                   help="学習する画像の大きさ。VRAM が足りない（out of memory）ときは 896 や 768 に下げる")
     p.add_argument("--lr", type=float, default=1e-4, help="学習率")
     p.add_argument("--base", help="学習の元にするモデルのパス（省略時は config の checkpoint）")
     p.add_argument("--dry-run", action="store_true", help="実行するコマンドを表示するだけ")

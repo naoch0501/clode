@@ -493,3 +493,10 @@ def test_bad_number_in_character_yaml(tmp_path):
                                       encoding="utf-8")
     with pytest.raises(SystemExit, match="cfg は数字"):
         main(["--config", str(ROOT / "config.example.yaml"), "check", "-c", str(d)])
+
+
+def test_dataset_toml_resolution(tmp_path):
+    t = lora.dataset_toml(tmp_path, 5, 768)
+    assert "resolution = 768" in t and "min_bucket_reso = 384" in t and "max_bucket_reso = 1152" in t
+    t = lora.dataset_toml(tmp_path, 5)
+    assert "min_bucket_reso = 512" in t and "max_bucket_reso = 1536" in t
