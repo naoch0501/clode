@@ -82,6 +82,11 @@ section.panel h2 { font-size: 14px; margin: 0 0 8px; color: var(--sub); font-wei
 .addrow input { flex: 1; min-width: 0; padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); }
 .addrow button, .btn { border: 1px solid var(--line); background: var(--panel); border-radius: 8px; padding: 6px 12px; cursor: pointer; }
 .outfit-note { color: var(--sub); font-size: 12px; padding: 4px; }
+details.paste { border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; margin-bottom: 10px; background: var(--bg); }
+details.paste summary { cursor: pointer; font-weight: 700; font-size: 14px; }
+details.paste textarea { width: 100%; min-height: 120px; margin-top: 8px; padding: 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); font: 12px/1.45 ui-monospace, Menlo, Consolas, monospace; resize: vertical; }
+details.paste .prow { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 8px; }
+details.paste select { max-width: 100%; min-width: 0; padding: 5px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); }
 .warn { background: var(--warn-bg); color: var(--warn-ink); border-radius: 8px; padding: 8px 10px; font-size: 13px; margin-bottom: 10px; }
 .field { display: grid; gap: 4px; margin-bottom: 10px; }
 .field label { font-size: 13px; color: var(--sub); }
@@ -140,6 +145,24 @@ section.panel h2 { font-size: 14px; margin: 0 0 8px; color: var(--sub); font-wei
 
   <section class="panel" id="zonesPanel">
     <h2>組み合わせ</h2>
+    <details class="paste" id="paste">
+      <summary>まとめて貼り付け(プロンプトやコマンド)</summary>
+      <textarea id="pasteText" placeholder="ここに貼り付け。&#10;・タグだけ: solo, (standing split:1.2), smile, ...&#10;・コマンド全体: python -m illustgen generate -c characters/beni -s &quot;...&quot; --negative &quot;...&quot;"></textarea>
+      <div class="prow">
+        <select id="pasteTarget">
+          <option value="auto">自動(コマンドなら全部、タグならシーンへ)</option>
+          <option value="scene">シーンに入れる</option>
+          <option value="outfit">服装に入れる</option>
+          <option value="negative">ネガティブに入れる</option>
+        </select>
+        <label class="check"><input type="checkbox" id="pasteReplace" checked> 今の欄を置きかえる</label>
+      </div>
+      <div class="prow">
+        <button class="btn" id="pasteApply">欄に入れる</button>
+        <button class="btn primary" id="pasteGo">入れて生成</button>
+        <button class="btn" id="pasteClear">貼り付け欄を空にする</button>
+      </div>
+    </details>
     <div class="warn" id="warn" hidden></div>
     <div class="zone" data-zone="scene">
       <div class="zone-head"><span class="title">シーン</span><span class="hint">ポーズ・表情・構図など(-s)</span><span class="spacer"></span><button class="btn clear" data-zone="scene">空にする</button></div>
@@ -341,8 +364,25 @@ function parseCommand(text) {
   return r;
 }
 function openImport() {
-  const text = prompt("ターミナルで実行したコマンドを、そのまま貼り付けてください(-s や --negative の入ったもの)");
-  if (text) applyCommand(text);
+  const d = $("#paste"); d.open = true; $("#pasteTarget").value = "auto";
+  d.scrollIntoView({ behavior: "smooth", block: "start" }); setTimeout(() => $("#pasteText").focus(), 300);
+  toast("コマンドを貼り付けて「欄に入れる」を押してください");
+}
+const looksLikeCommand = t => /illustgen|(^|\s)(-s|--scene)\s/.test(t);
+function applyPaste() {
+  const text = $("#pasteText").value.trim();
+  if (!text) { toast("貼り付け欄が空です"); return false; }
+  const target = $("#pasteTarget").value, replace = $("#pasteReplace").checked;
+  if (target === "auto" && looksLikeCommand(text)) return applyCommand(text, replace);
+  const zone = target === "auto" ? "scene" : target;
+  // 「Positive」「Negative」などの見出しや改行が混ざっていても、タグだけを取り出す
+  const tags = parseTags(text.replace(/^-+.*-+$/gm, "").replace(/\r?\n/g, ", "));
+  if (!tags.length) { toast("タグが見つかりませんでした"); return false; }
+  if (replace) S[zone] = [];
+  if (zone === "outfit") S.outfitMode = "custom";
+  for (const c of tags) if (!S[zone].some(x => x.tag.toLowerCase() === c.tag.toLowerCase())) S[zone].push(c);
+  changed(); toast(`${tags.length} 個のタグを入れました`);
+  return true;
 }
 async function importFolder(folder) {
   try {
@@ -354,10 +394,10 @@ async function importFolder(folder) {
   } catch { toast("このフォルダの prompt.txt を読み込めませんでした"); return; }
   if (confirm("読み込みました。このままセットに登録しますか？")) saveSet();
 }
-function applyCommand(text) {
+function applyCommand(text, noConfirm) {
   const r = parseCommand(text);
-  if (!r.scene) return toast("-s のタグが見つかりませんでした");
-  if ((S.scene.length || S.negative.length) && !confirm("今の欄を、貼り付けたコマンドの内容で置きかえますか？")) return;
+  if (!r.scene) { toast("-s のタグが見つかりませんでした"); return false; }
+  if (!noConfirm && (S.scene.length || S.negative.length) && !confirm("今の欄を、貼り付けたコマンドの内容で置きかえますか？")) return false;
   if (r.character && META.characters.some(c => c.id === r.character) && r.character !== $("#character").value) {
     $("#character").value = r.character; loadLocal(r.character); loadRecent();
   }
@@ -373,6 +413,7 @@ function applyCommand(text) {
   else if (r.style_strength) $("#styleStrength").value = r.style_strength;
   if (r.cfg) $("#cfg").value = r.cfg;
   changed(); toast("読み込みました。「＋ 今の内容をセットに登録」で保存できます");
+  return true;
 }
 async function saveSet() {
   if (!S.scene.length) return toast("シーンの欄にタグを入れてから登録してください");
@@ -699,6 +740,14 @@ async function init() {
     btn.onclick = add; input.addEventListener("keydown", ev => { if (ev.key === "Enter") add(); });
     input.addEventListener("focus", () => { activeZone = z.dataset.zone; renderZones(); });
   }
+  $("#pasteApply").onclick = applyPaste;
+  $("#pasteGo").onclick = async () => {
+    if (!applyPaste()) return;
+    clearTimeout(cmdTimer); await refreshCommand();
+    if ($("#err").textContent) return toast("エラーがあるので生成しませんでした");
+    generate();
+  };
+  $("#pasteClear").onclick = () => { $("#pasteText").value = ""; };
   $("#copy").onclick = copyCommand; $("#generate").onclick = generate; $("#stop").onclick = stopJob;
   $("#lbClose").onclick = () => $("#lightbox").classList.remove("open");
   $("#lightbox").addEventListener("click", ev => { if (ev.target.id === "lightbox") ev.currentTarget.classList.remove("open"); });
