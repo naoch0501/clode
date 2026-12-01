@@ -86,6 +86,46 @@ def load_tags() -> dict:
     return yaml.safe_load((UI_DIR / "tags.yaml").read_text(encoding="utf-8"))
 
 
+# --- 自分で登録したセット（illust/my_presets.yaml。git には入れない） ---------------------
+def load_my_presets(path: Path) -> list[dict]:
+    if not path.exists():
+        return []
+    try:
+        data = yaml.safe_load(path.read_text(encoding="utf-8")) or []
+    except (OSError, yaml.YAMLError):
+        return []
+    return [p for p in data if isinstance(p, dict) and p.get("ja")]
+
+
+def save_my_preset(path: Path, state: dict) -> list[dict]:
+    name = str(state.get("ja") or "").strip()
+    if not name or len(name) > 40:
+        raise UIError("セットの名前を 1〜40 文字で入れてください。")
+    scene = join_tags(state.get("scene"))
+    if not scene:
+        raise UIError("シーンの欄にタグを入れてから登録してください。")
+    safety.check_prompt(scene, "シーン")
+    mode = state.get("outfit_mode", "default")
+    item = {"ja": name, "scene": scene, "negative": join_tags(state.get("negative"))}
+    if mode == "nude":
+        item["no_outfit"] = True
+    elif mode == "custom":
+        outfit = join_tags(state.get("outfit"))
+        safety.check_prompt(outfit, "服装")
+        if outfit:
+            item["outfit"] = outfit
+    presets = [p for p in load_my_presets(path) if p["ja"] != name]   # 同じ名前は上書き
+    presets.append(item)
+    path.write_text(yaml.safe_dump(presets, allow_unicode=True, sort_keys=False), encoding="utf-8")
+    return presets
+
+
+def delete_my_preset(path: Path, name: str) -> list[dict]:
+    presets = [p for p in load_my_presets(path) if p["ja"] != name]
+    path.write_text(yaml.safe_dump(presets, allow_unicode=True, sort_keys=False), encoding="utf-8")
+    return presets
+
+
 # --- コマンドを作る ---------------------------------------------------------------
 def fmt_tag(tag: str, w=1.0) -> str:
     tag = str(tag).strip().strip(",").strip()
@@ -321,6 +361,7 @@ class App:
         self.config = config
         self.python = python
         self.out_root = out_dir or (root / "outputs")
+        self.presets_path = root / "my_presets.yaml"
         self.jobs: dict[str, Job] = {}
         self.lock = threading.Lock()
 
@@ -399,7 +440,7 @@ def make_handler(app: App, allowed_hosts: set[str] | None):
                 return self._json({"characters": list_characters(app.root), "styles": list_styles(app.root),
                                    "loras": list_loras(app.root.parent / "ComfyUI" / "models" / "loras")})
             if path == "/api/tags":
-                return self._json(load_tags())
+                return self._json({**load_tags(), "my_presets": load_my_presets(app.presets_path)})
             if path == "/api/recent":
                 cid = parse_qs(url.query).get("char", [""])[0]
                 return self._json({"runs": app.recent(cid)})
@@ -429,6 +470,18 @@ def make_handler(app: App, allowed_hosts: set[str] | None):
             except (ValueError, json.JSONDecodeError):
                 return self._error("送られた内容を読めません。")
             path = urlparse(self.path).path
+            if path in ("/api/presets", "/api/presets/delete"):
+                try:
+                    with app.lock:
+                        if path == "/api/presets":
+                            mine = save_my_preset(app.presets_path, state)
+                        else:
+                            mine = delete_my_preset(app.presets_path, str(state.get("ja") or ""))
+                except UIError as e:
+                    return self._error(str(e))
+                except safety.SafetyError as e:
+                    return self._error(f"[安全チェック] {e}")
+                return self._json({"my_presets": mine})
             m = re.fullmatch(r"/api/job/([0-9a-f]+)/stop", path)
             if m:
                 job = app.jobs.get(m.group(1))

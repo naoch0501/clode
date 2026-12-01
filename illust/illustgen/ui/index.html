@@ -44,6 +44,11 @@ section.panel h2 { font-size: 14px; margin: 0 0 8px; color: var(--sub); font-wei
 .pchip.neg { box-shadow: inset 3px 0 0 var(--neg); }
 .presets { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; padding-top: 10px; border-top: 1px dashed var(--line); }
 .preset { border: 1px solid var(--accent); color: var(--accent); background: transparent; border-radius: 8px; padding: 4px 10px; cursor: pointer; font-size: 13px; }
+.preset.mine { border-style: dashed; }
+.mywrap { display: inline-flex; align-items: stretch; }
+.mywrap .preset { border-radius: 8px 0 0 8px; }
+.mywrap .del { border: 1px dashed var(--accent); border-left: 0; border-radius: 0 8px 8px 0; background: transparent; color: var(--sub); cursor: pointer; padding: 0 8px; font-size: 13px; }
+.saveset { border: 1px solid var(--line); background: var(--panel); border-radius: 8px; padding: 4px 10px; cursor: pointer; font-size: 13px; }
 .zone { border: 2px dashed var(--line); border-radius: 12px; padding: 8px; min-height: 64px; margin-bottom: 10px; transition: border-color .15s, background .15s; }
 .zone.active { border-style: solid; }
 .zone[data-zone="scene"].active { border-color: var(--scene); }
@@ -272,8 +277,9 @@ function renderPalette() {
 }
 function renderPresets() {
   const box = $("#presets"); box.innerHTML = "<span style='font-size:12px;color:var(--sub);width:100%'>セット(まとめて入れる)</span>";
-  for (const p of TAGS.presets || []) {
-    const b = document.createElement("button"); b.className = "preset"; b.textContent = p.ja;
+  const mine = (TAGS.my_presets || []).map(p => ({ ...p, mine: true }));
+  for (const p of [...mine, ...(TAGS.presets || [])]) {
+    const b = document.createElement("button"); b.className = "preset" + (p.mine ? " mine" : ""); b.textContent = (p.mine ? "★ " : "") + p.ja;
     b.onclick = () => {
       if ((S.scene.length || S.negative.length) && !confirm(`「${p.ja}」で今の欄を置きかえますか？`)) return;
       S.scene = parseTags(p.scene); S.negative = parseTags(p.negative || "");
@@ -283,8 +289,87 @@ function renderPresets() {
       if (!$("#name").value) $("#name").value = p.ja;
       changed(); toast(`「${p.ja}」を入れました`);
     };
-    box.appendChild(b);
+    if (p.mine) {
+      const w = document.createElement("span"); w.className = "mywrap";
+      const d = document.createElement("button"); d.className = "del"; d.textContent = "×"; d.title = "このセットを消す";
+      d.onclick = async () => {
+        if (!confirm(`自分のセット「${p.ja}」を消しますか？`)) return;
+        try { TAGS.my_presets = (await api("/api/presets/delete", { ja: p.ja })).my_presets; renderPresets(); toast("消しました"); }
+        catch (e) { toast(e.message); }
+      };
+      w.append(b, d); box.appendChild(w);
+    } else box.appendChild(b);
   }
+  const save = document.createElement("button"); save.className = "saveset"; save.textContent = "＋ 今の内容をセットに登録";
+  save.onclick = saveSet; box.appendChild(save);
+  const imp = document.createElement("button"); imp.className = "saveset"; imp.textContent = "コマンドから読み込む";
+  imp.onclick = openImport; box.appendChild(imp);
+}
+// --- 貼り付けたコマンド(または prompt.txt の再実行用の行)からタグを読み込む ----------------
+function shellSplit(text) {
+  const out = []; let cur = "", q = null, has = false;
+  text = text.replace(/\\\r?\n/g, " ");
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (q) { if (ch === q) q = null; else if (q === '"' && ch === "\\" && i + 1 < text.length) cur += text[++i]; else cur += ch; continue; }
+    if (ch === "'" || ch === '"') { q = ch; has = true; continue; }
+    if (/\s/.test(ch)) { if (cur || has) out.push(cur); cur = ""; has = false; continue; }
+    if (ch === "\\" && i + 1 < text.length) { cur += text[++i]; continue; }
+    cur += ch;
+  }
+  if (cur || has) out.push(cur);
+  return out;
+}
+function parseCommand(text) {
+  const a = shellSplit(text), r = {};
+  for (let i = 0; i < a.length; i++) {
+    const k = a[i], v = a[i + 1];
+    if (k === "-s" || k === "--scene") { r.scene = v; i++; }
+    else if (k === "--outfit") { r.outfit = v; i++; }
+    else if (k === "--negative") { r.negative = v; i++; }
+    else if (k === "--no-outfit") r.no_outfit = true;
+    else if (k === "--name") { r.name = v; i++; }
+    else if (k === "-c" || k === "--character") { r.character = String(v || "").split("/").filter(Boolean).pop(); i++; }
+    else if (k === "-n" || k === "--count") { r.count = v; i++; }
+    else if (k === "-r" || k === "--rating") { r.rating = v; i++; }
+    else if (k === "--style") { r.style = String(v || "").split("/").filter(Boolean).pop(); i++; }
+    else if (k === "--style-strength") { r.style_strength = v; i++; }
+    else if (k === "--no-style") r.style = "none";
+    else if (k === "--cfg") { r.cfg = v; i++; }
+    else if (k === "--hairstyle") { r.hairstyle = v; i++; }
+  }
+  return r;
+}
+function openImport() {
+  const text = prompt("ターミナルで実行したコマンドを、そのまま貼り付けてください(-s や --negative の入ったもの)");
+  if (!text) return;
+  const r = parseCommand(text);
+  if (!r.scene) return toast("-s のタグが見つかりませんでした");
+  if ((S.scene.length || S.negative.length) && !confirm("今の欄を、貼り付けたコマンドの内容で置きかえますか？")) return;
+  if (r.character && META.characters.some(c => c.id === r.character) && r.character !== $("#character").value) {
+    $("#character").value = r.character; loadLocal(r.character); loadRecent();
+  }
+  S.scene = parseTags(r.scene); S.negative = parseTags(r.negative || "");
+  if (r.no_outfit) { S.outfitMode = "nude"; S.outfit = []; }
+  else if (r.outfit) { S.outfitMode = "custom"; S.outfit = parseTags(r.outfit); }
+  else { S.outfitMode = "default"; S.outfit = []; }
+  if (r.name) $("#name").value = r.name;
+  if (r.count) $("#count").value = r.count;
+  if (r.rating) $("#r18").checked = r.rating === "r18";
+  if (r.hairstyle) $("#hairstyle").value = r.hairstyle;
+  if (r.style) { $("#style").value = r.style; if (r.style_strength) $("#styleStrength").value = r.style_strength; }
+  else if (r.style_strength) $("#styleStrength").value = r.style_strength;
+  if (r.cfg) $("#cfg").value = r.cfg;
+  changed(); toast("読み込みました。「＋ 今の内容をセットに登録」で保存できます");
+}
+async function saveSet() {
+  if (!S.scene.length) return toast("シーンの欄にタグを入れてから登録してください");
+  const name = (prompt("セットの名前(同じ名前があれば上書きします)", $("#name").value || "") || "").trim();
+  if (!name) return;
+  try {
+    const j = await api("/api/presets", { ja: name, scene: S.scene, outfit: S.outfit, negative: S.negative, outfit_mode: S.outfitMode });
+    TAGS.my_presets = j.my_presets; renderPresets(); toast(`「${name}」を登録しました`);
+  } catch (e) { toast(e.message); $("#err").textContent = e.message; }
 }
 
 // --- 組み合わせ欄 -------------------------------------------------------

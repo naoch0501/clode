@@ -687,3 +687,20 @@ def test_ui_job_runs_in_order(tmp_path):
     info = job.info(tmp_path)
     assert info["status"] == "error" and info["failed"] == 1 and info["steps"] == 3
     assert info["images"] == ["a.png", "c.png"]                   # 途中で 1 つ失敗しても最後まで続ける
+
+
+def test_ui_my_presets(tmp_path):
+    from illustgen import ui
+    path = tmp_path / "my_presets.yaml"
+    ui.save_my_preset(path, {"ja": "チア", "scene": [{"tag": "standing split", "w": 1.2}], "outfit_mode": "nude",
+                             "negative": [{"tag": "2boys", "w": 1.3}]})
+    ui.save_my_preset(path, {"ja": "水着", "scene": "smile", "outfit_mode": "custom", "outfit": "white bikini"})
+    mine = ui.save_my_preset(path, {"ja": "チア", "scene": "(standing split:1.3)", "outfit_mode": "default"})
+    assert [p["ja"] for p in mine] == ["水着", "チア"]                 # 同じ名前は上書き
+    assert mine[1] == {"ja": "チア", "scene": "(standing split:1.3)", "negative": ""}
+    assert ui.load_my_presets(path)[0]["outfit"] == "white bikini"
+    assert [p["ja"] for p in ui.delete_my_preset(path, "水着")] == ["チア"]
+    with pytest.raises(safety.SafetyError):
+        ui.save_my_preset(path, {"ja": "x", "scene": "loli"})
+    with pytest.raises(ui.UIError):
+        ui.save_my_preset(path, {"ja": "", "scene": "smile"})
