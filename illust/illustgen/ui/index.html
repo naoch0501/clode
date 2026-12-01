@@ -342,7 +342,19 @@ function parseCommand(text) {
 }
 function openImport() {
   const text = prompt("ターミナルで実行したコマンドを、そのまま貼り付けてください(-s や --negative の入ったもの)");
-  if (!text) return;
+  if (text) applyCommand(text);
+}
+async function importFolder(folder) {
+  try {
+    const r = await fetch("/out/" + folder.split("/").map(encodeURIComponent).join("/") + "/prompt.txt");
+    if (!r.ok) throw new Error();
+    const line = (await r.text()).split("\n").find(l => l.startsWith("python -m illustgen"));
+    if (!line) throw new Error();
+    applyCommand(line);
+  } catch { toast("このフォルダの prompt.txt を読み込めませんでした"); return; }
+  if (confirm("読み込みました。このままセットに登録しますか？")) saveSet();
+}
+function applyCommand(text) {
   const r = parseCommand(text);
   if (!r.scene) return toast("-s のタグが見つかりませんでした");
   if ((S.scene.length || S.negative.length) && !confirm("今の欄を、貼り付けたコマンドの内容で置きかえますか？")) return;
@@ -620,7 +632,9 @@ async function loadRecent() {
     const j = await api("/api/recent?char=" + encodeURIComponent(id));
     for (const r of j.runs) {
       if (!r.images.length) continue;
-      const h = document.createElement("h3"); h.textContent = r.folder; box.appendChild(h);
+      const h = document.createElement("h3"); h.textContent = r.folder + " ";
+      const ib = document.createElement("button"); ib.className = "saveset"; ib.textContent = "このタグを読み込む";
+      ib.onclick = () => importFolder(r.folder); h.appendChild(ib); box.appendChild(h);
       const g = document.createElement("div"); g.className = "grid"; box.appendChild(g); showImages(r.images.slice(0, 12), g);
     }
   } catch {}
