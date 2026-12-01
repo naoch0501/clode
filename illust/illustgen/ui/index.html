@@ -1,0 +1,559 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>プロンプト組み立て</title>
+<style>
+:root {
+  --bg: #f6f5f2; --panel: #ffffff; --ink: #1d1d1f; --sub: #6b6b70; --line: #e2e0db;
+  --accent: #c2410c; --accent-ink: #ffffff; --chip: #f1efe9; --chip-ink: #1d1d1f;
+  --scene: #2563eb; --outfit: #9333ea; --neg: #dc2626; --warn-bg: #fef3c7; --warn-ink: #92400e;
+  --shadow: 0 1px 2px rgba(0,0,0,.06), 0 2px 8px rgba(0,0,0,.04);
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #141416; --panel: #1e1e21; --ink: #ececf0; --sub: #a0a0a8; --line: #33333a;
+    --accent: #f97316; --accent-ink: #1a1a1a; --chip: #2a2a2f; --chip-ink: #ececf0;
+    --scene: #60a5fa; --outfit: #c084fc; --neg: #f87171; --warn-bg: #422006; --warn-ink: #fcd34d;
+    --shadow: none;
+  }
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--bg); color: var(--ink);
+  font: 15px/1.5 system-ui, -apple-system, "Hiragino Sans", "Yu Gothic UI", "Noto Sans JP", sans-serif; }
+button, input, select, textarea { font: inherit; color: inherit; }
+header { padding: 12px 16px; display: flex; align-items: center; gap: 12px; border-bottom: 1px solid var(--line); background: var(--panel); position: sticky; top: 0; z-index: 5; }
+header h1 { font-size: 17px; margin: 0; }
+header .sub { color: var(--sub); font-size: 13px; }
+main { display: grid; grid-template-columns: minmax(280px, 380px) 1fr minmax(260px, 320px); gap: 12px; padding: 12px; align-items: start; }
+@media (max-width: 1100px) { main { grid-template-columns: 1fr 1fr; } #settings { grid-column: 1 / -1; } }
+@media (max-width: 720px) { main { grid-template-columns: 1fr; padding: 8px 16px 120px; } }
+section.panel { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 12px; box-shadow: var(--shadow); min-width: 0; }
+section.panel h2 { font-size: 14px; margin: 0 0 8px; color: var(--sub); font-weight: 600; letter-spacing: .02em; }
+.tabs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+.tab { border: 1px solid var(--line); background: transparent; border-radius: 999px; padding: 4px 10px; cursor: pointer; font-size: 13px; }
+.tab[aria-selected="true"] { background: var(--ink); color: var(--panel); border-color: var(--ink); }
+#search { width: 100%; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); margin-bottom: 8px; }
+.palette { display: flex; flex-wrap: wrap; gap: 6px; max-height: 52vh; overflow: auto; padding: 2px; }
+@media (max-width: 720px) { .palette { max-height: 34vh; } header .sub { display: none; } }
+.pchip { display: inline-flex; flex-direction: column; align-items: flex-start; padding: 5px 10px; border-radius: 10px; background: var(--chip); color: var(--chip-ink); border: 1px solid transparent; cursor: grab; user-select: none; -webkit-user-select: none; text-align: left; }
+.pchip:hover { border-color: var(--line); }
+.pchip .ja { font-size: 14px; font-weight: 600; line-height: 1.3; }
+.pchip .en { font-size: 11px; color: var(--sub); line-height: 1.2; }
+.pchip.neg { box-shadow: inset 3px 0 0 var(--neg); }
+.presets { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; padding-top: 10px; border-top: 1px dashed var(--line); }
+.preset { border: 1px solid var(--accent); color: var(--accent); background: transparent; border-radius: 8px; padding: 4px 10px; cursor: pointer; font-size: 13px; }
+.zone { border: 2px dashed var(--line); border-radius: 12px; padding: 8px; min-height: 64px; margin-bottom: 10px; transition: border-color .15s, background .15s; }
+.zone.active { border-style: solid; }
+.zone[data-zone="scene"].active { border-color: var(--scene); }
+.zone[data-zone="outfit"].active { border-color: var(--outfit); }
+.zone[data-zone="negative"].active { border-color: var(--neg); }
+.zone.over { background: color-mix(in srgb, var(--accent) 8%, transparent); }
+.zone-head { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; flex-wrap: wrap; }
+.zone-head .title { font-weight: 700; }
+.zone[data-zone="scene"] .title { color: var(--scene); }
+.zone[data-zone="outfit"] .title { color: var(--outfit); }
+.zone[data-zone="negative"] .title { color: var(--neg); }
+.zone-head .hint { color: var(--sub); font-size: 12px; }
+.zone-head .spacer { flex: 1; }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.seg button { border: 0; background: transparent; padding: 3px 9px; cursor: pointer; font-size: 12px; }
+.seg button[aria-pressed="true"] { background: var(--outfit); color: #fff; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; min-height: 30px; }
+.chips .empty { color: var(--sub); font-size: 13px; padding: 4px; }
+.zchip { display: inline-flex; align-items: center; gap: 4px; padding: 3px 4px 3px 2px; border-radius: 10px; background: var(--chip); border: 1px solid var(--line); user-select: none; -webkit-user-select: none; }
+.zchip.weighted { border-color: var(--accent); }
+.zchip .handle { cursor: grab; padding: 4px 4px; color: var(--sub); touch-action: none; font-size: 14px; }
+.zchip .lbl { display: flex; flex-direction: column; line-height: 1.2; padding-right: 2px; }
+.zchip .lbl .ja { font-size: 13px; font-weight: 600; }
+.zchip .lbl .en { font-size: 10.5px; color: var(--sub); }
+.zchip .w { font-variant-numeric: tabular-nums; font-size: 12px; min-width: 2.2em; text-align: center; }
+.zchip.weighted .w { color: var(--accent); font-weight: 700; }
+.zchip button { border: 0; background: transparent; cursor: pointer; padding: 2px 5px; border-radius: 6px; font-size: 14px; line-height: 1; color: var(--sub); }
+.zchip button:hover { background: var(--line); color: var(--ink); }
+.zchip.placeholder { opacity: .35; }
+.addrow { display: flex; gap: 6px; margin-top: 8px; }
+.addrow input { flex: 1; min-width: 0; padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); }
+.addrow button, .btn { border: 1px solid var(--line); background: var(--panel); border-radius: 8px; padding: 6px 12px; cursor: pointer; }
+.outfit-note { color: var(--sub); font-size: 12px; padding: 4px; }
+.warn { background: var(--warn-bg); color: var(--warn-ink); border-radius: 8px; padding: 8px 10px; font-size: 13px; margin-bottom: 10px; }
+.field { display: grid; gap: 4px; margin-bottom: 10px; }
+.field label { font-size: 13px; color: var(--sub); }
+.field select, .field input[type=number], .field input[type=text] { width: 100%; padding: 7px 9px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); }
+.range { display: flex; align-items: center; gap: 8px; }
+.range input[type=range] { flex: 1; accent-color: var(--accent); }
+.range output { min-width: 2.8em; text-align: right; font-variant-numeric: tabular-nums; }
+.range .reset { font-size: 12px; padding: 2px 6px; }
+.row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.check { display: flex; align-items: center; gap: 6px; font-size: 14px; }
+.cmd { font: 12px/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 8px; white-space: pre-wrap; word-break: break-all; max-height: 180px; overflow: auto; }
+.actions { display: flex; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
+.btn.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 700; padding: 9px 18px; }
+.btn:disabled { opacity: .5; cursor: default; }
+@media (max-width: 720px) {
+  .actions.sticky { position: fixed; left: 0; right: 0; bottom: 0; padding: 10px 16px calc(10px + env(safe-area-inset-bottom)); background: var(--panel); border-top: 1px solid var(--line); margin: 0; z-index: 6; }
+  .actions.sticky .btn { flex: 1; }
+}
+.err { color: var(--neg); font-size: 13px; white-space: pre-wrap; margin-top: 6px; }
+#results { grid-column: 1 / -1; }
+.status { font-size: 14px; margin-bottom: 8px; }
+.log { font: 11.5px/1.4 ui-monospace, Menlo, Consolas, monospace; color: var(--sub); max-height: 120px; overflow: auto; white-space: pre-wrap; background: var(--bg); border-radius: 8px; padding: 6px 8px; }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; margin-top: 10px; }
+.grid figure { margin: 0; cursor: zoom-in; }
+.grid img { width: 100%; border-radius: 8px; display: block; background: var(--chip); aspect-ratio: 832/1216; object-fit: cover; }
+.grid figcaption { font-size: 11px; color: var(--sub); text-align: center; }
+.recent h3 { font-size: 13px; margin: 14px 0 4px; color: var(--sub); font-weight: 600; word-break: break-all; }
+.lightbox { position: fixed; inset: 0; background: rgba(0,0,0,.85); display: none; align-items: center; justify-content: center; flex-direction: column; gap: 10px; z-index: 20; padding: 16px; }
+.lightbox.open { display: flex; }
+.lightbox img { max-width: 100%; max-height: 80vh; border-radius: 8px; }
+.lightbox .bar { display: flex; gap: 8px; align-items: center; color: #fff; flex-wrap: wrap; justify-content: center; }
+.ghost { position: fixed; pointer-events: none; z-index: 30; opacity: .9; transform: translate(-50%, -60%); box-shadow: 0 6px 20px rgba(0,0,0,.25); }
+.toast { position: fixed; left: 50%; bottom: 90px; transform: translateX(-50%); background: var(--ink); color: var(--panel); padding: 8px 14px; border-radius: 8px; font-size: 13px; opacity: 0; transition: opacity .2s; pointer-events: none; z-index: 40; }
+.toast.show { opacity: 1; }
+</style>
+</head>
+<body>
+<header>
+  <h1>プロンプト組み立て</h1>
+  <span class="sub">タグをドラッグして欄に入れる(スマホはタップで追加)</span>
+</header>
+
+<main>
+  <section class="panel" id="palettePanel">
+    <h2>タグ置き場</h2>
+    <input id="search" type="search" placeholder="さがす(日本語・英語どちらでも)">
+    <div class="tabs" id="tabs" role="tablist"></div>
+    <div class="palette" id="palette"></div>
+    <div class="presets" id="presets"></div>
+  </section>
+
+  <section class="panel" id="zonesPanel">
+    <h2>組み合わせ</h2>
+    <div class="warn" id="warn" hidden></div>
+    <div class="zone" data-zone="scene">
+      <div class="zone-head"><span class="title">シーン</span><span class="hint">ポーズ・表情・構図など(-s)</span><span class="spacer"></span><button class="btn clear" data-zone="scene">空にする</button></div>
+      <div class="chips"></div>
+      <div class="addrow"><input placeholder="タグを書いて追加(カンマ区切りで複数)"><button>追加</button></div>
+    </div>
+    <div class="zone" data-zone="outfit">
+      <div class="zone-head"><span class="title">服装</span>
+        <div class="seg" id="outfitMode"><button data-mode="default">標準衣装</button><button data-mode="custom">指定</button><button data-mode="nude">全裸</button></div>
+        <span class="spacer"></span><button class="btn clear" data-zone="outfit">空にする</button></div>
+      <div class="outfit-note" id="outfitNote"></div>
+      <div class="chips"></div>
+      <div class="addrow"><input placeholder="服装のタグを追加"><button>追加</button></div>
+    </div>
+    <div class="zone" data-zone="negative">
+      <div class="zone-head"><span class="title">ネガティブ</span><span class="hint">描かせたくないもの</span><span class="spacer"></span><button class="btn clear" data-zone="negative">空にする</button></div>
+      <div class="chips"></div>
+      <div class="addrow"><input placeholder="描かせたくないタグを追加"><button>追加</button></div>
+    </div>
+  </section>
+
+  <section class="panel" id="settings">
+    <h2>設定</h2>
+    <div class="field"><label for="character">キャラ</label><select id="character"></select></div>
+    <div class="field"><label for="hairstyle">髪型</label><select id="hairstyle"></select></div>
+    <div class="field"><label for="lora">キャラの LoRA</label><select id="lora"></select>
+      <div class="range"><input type="range" id="loraStrength" min="0" max="1.5" step="0.05"><output id="loraOut"></output><button class="btn reset" data-reset="lora">標準</button></div></div>
+    <div class="field"><label for="style">画風</label><select id="style"></select>
+      <div class="range"><input type="range" id="styleStrength" min="0" max="1.5" step="0.05"><output id="styleOut"></output><button class="btn reset" data-reset="style">標準</button></div></div>
+    <div class="field"><label for="cfg">CFG(タグの効き方の強さ)</label>
+      <div class="range"><input type="range" id="cfg" min="2" max="8" step="0.1"><output id="cfgOut"></output><button class="btn reset" data-reset="cfg">標準</button></div></div>
+    <div class="row2">
+      <div class="field"><label for="count">枚数</label><input type="number" id="count" min="1" max="500" value="8"></div>
+      <div class="field"><label for="seed">シード(空ならランダム)</label><input type="number" id="seed" min="0"></div>
+    </div>
+    <div class="field"><label for="name">保存フォルダの名前(日本語OK)</label><input type="text" id="name" placeholder="例: チアI字バランス"></div>
+    <label class="check"><input type="checkbox" id="r18" checked> R18</label>
+    <h2 style="margin-top:14px">コマンド</h2>
+    <div class="cmd" id="cmd">…</div>
+    <div class="err" id="err"></div>
+    <div class="actions sticky">
+      <button class="btn" id="copy">コマンドをコピー</button>
+      <button class="btn primary" id="generate">生成</button>
+      <button class="btn" id="stop" hidden>止める</button>
+    </div>
+  </section>
+
+  <section class="panel" id="results">
+    <h2>結果</h2>
+    <div class="status" id="status">まだ生成していません。</div>
+    <div class="log" id="log" hidden></div>
+    <div class="grid" id="grid"></div>
+    <div class="recent" id="recent"></div>
+  </section>
+</main>
+
+<div class="lightbox" id="lightbox">
+  <img alt="">
+  <div class="bar"><span id="lbSeed"></span><button class="btn" id="lbUse">このシードで描き直す</button><button class="btn" id="lbClose">閉じる</button></div>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+"use strict";
+const $ = (s, el = document) => el.querySelector(s);
+const $$ = (s, el = document) => [...el.querySelectorAll(s)];
+const store = {
+  get(k) { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } },
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} },
+};
+let META = { characters: [], styles: [], loras: [] };
+let TAGS = { categories: [], presets: [] };
+const JA = new Map(), JA_NEG = new Map();   // tag -> 日本語(ネガティブ欄は別の言い方)
+const label = (zone, tag) => (zone === "negative" && JA_NEG.get(tag.toLowerCase())) || JA.get(tag.toLowerCase()) || JA_NEG.get(tag.toLowerCase());
+const S = { scene: [], outfit: [], negative: [], outfitMode: "default" };
+let activeZone = "scene", currentTab = null, jobId = null, pollTimer = null;
+
+function toast(msg) { const t = $("#toast"); t.textContent = msg; t.classList.add("show"); clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove("show"), 1800); }
+async function api(path, body) {
+  const opt = body === undefined ? {} : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) };
+  const r = await fetch(path, opt);
+  const j = await r.json().catch(() => ({ error: "サーバーの返事を読めません。" }));
+  if (!r.ok) throw new Error(j.error || r.statusText);
+  return j;
+}
+
+// --- タグ文字列 <-> チップ ---------------------------------------------
+function parseTags(text) {
+  const out = [];
+  for (let raw of String(text || "").split(",")) {
+    raw = raw.trim();
+    if (!raw) continue;
+    const m = raw.match(/^\((.+):([0-9.]+)\)$/);
+    if (m) out.push({ tag: m[1].trim(), w: parseFloat(m[2]) || 1 });
+    else out.push({ tag: raw.replace(/^\(|\)$/g, "").trim(), w: raw.startsWith("(") ? 1.1 : 1 });
+  }
+  return out;
+}
+const fmt = c => (Math.abs(c.w - 1) < 1e-6 ? c.tag : `(${c.tag}:${+c.w.toFixed(2)})`);
+
+// --- タグ置き場 ---------------------------------------------------------
+function renderTabs() {
+  const tabs = $("#tabs"); tabs.innerHTML = "";
+  for (const cat of TAGS.categories) {
+    const b = document.createElement("button");
+    b.className = "tab"; b.textContent = cat.ja; b.setAttribute("role", "tab");
+    b.setAttribute("aria-selected", String(cat.id === currentTab));
+    b.onclick = () => { currentTab = cat.id; $("#search").value = ""; renderTabs(); renderPalette(); };
+    tabs.appendChild(b);
+  }
+}
+function renderPalette() {
+  const pal = $("#palette"); pal.innerHTML = "";
+  const q = $("#search").value.trim().toLowerCase();
+  const cats = q ? TAGS.categories : TAGS.categories.filter(c => c.id === currentTab);
+  for (const cat of cats) for (const t of cat.tags) {
+    if (q && !(t.ja.toLowerCase().includes(q) || t.tag.toLowerCase().includes(q))) continue;
+    const el = document.createElement("div");
+    el.className = "pchip" + (cat.zone === "negative" ? " neg" : "");
+    el.innerHTML = `<span class="ja"></span><span class="en"></span>`;
+    el.querySelector(".ja").textContent = t.ja; el.querySelector(".en").textContent = t.tag;
+    el.title = cat.zone === "negative" ? "タップでネガティブ欄に追加" : "タップで選んでいる欄に追加";
+    const chip = () => ({ tag: t.tag, w: t.w || 1 });
+    bindDrag(el, { kind: "palette", make: chip, defaultZone: cat.zone, fromPalette: true });
+    pal.appendChild(el);
+  }
+  if (!pal.children.length) pal.innerHTML = `<span class="empty" style="color:var(--sub)">見つかりません。組み合わせ欄の入力から、そのまま追加できます。</span>`;
+}
+function renderPresets() {
+  const box = $("#presets"); box.innerHTML = "<span style='font-size:12px;color:var(--sub);width:100%'>セット(まとめて入れる)</span>";
+  for (const p of TAGS.presets || []) {
+    const b = document.createElement("button"); b.className = "preset"; b.textContent = p.ja;
+    b.onclick = () => {
+      if ((S.scene.length || S.negative.length) && !confirm(`「${p.ja}」で今の欄を置きかえますか？`)) return;
+      S.scene = parseTags(p.scene); S.negative = parseTags(p.negative || "");
+      if (p.no_outfit) { S.outfitMode = "nude"; S.outfit = []; }
+      else if (p.outfit) { S.outfitMode = "custom"; S.outfit = parseTags(p.outfit); }
+      else { S.outfitMode = "default"; S.outfit = []; }
+      if (!$("#name").value) $("#name").value = p.ja;
+      changed(); toast(`「${p.ja}」を入れました`);
+    };
+    box.appendChild(b);
+  }
+}
+
+// --- 組み合わせ欄 -------------------------------------------------------
+function addChip(zone, chip, index) {
+  if (S[zone].some(c => c.tag.toLowerCase() === chip.tag.toLowerCase())) { toast(`「${label(zone, chip.tag) || chip.tag}」はもう入っています`); return; }
+  if (zone === "outfit" && S.outfitMode !== "custom") S.outfitMode = "custom";
+  if (index === undefined || index < 0 || index > S[zone].length) S[zone].push(chip); else S[zone].splice(index, 0, chip);
+  changed();
+}
+function renderZones() {
+  for (const zoneEl of $$(".zone")) {
+    const zone = zoneEl.dataset.zone;
+    zoneEl.classList.toggle("active", zone === activeZone);
+    const box = $(".chips", zoneEl); box.innerHTML = "";
+    if (!S[zone].length) {
+      const e = document.createElement("span"); e.className = "empty";
+      e.textContent = zone === "outfit" && S.outfitMode !== "custom" ? "" : "ここにタグをドラッグ(またはタップで追加)";
+      box.appendChild(e);
+    }
+    S[zone].forEach((c, i) => {
+      const el = document.createElement("div");
+      el.className = "zchip" + (Math.abs(c.w - 1) > 1e-6 ? " weighted" : "");
+      el.innerHTML = `<span class="handle" title="ドラッグで並べ替え">⠿</span><span class="lbl"><span class="ja"></span><span class="en"></span></span>
+        <button data-a="down" title="弱く">−</button><span class="w"></span><button data-a="up" title="強く">＋</button><button data-a="del" title="消す">×</button>`;
+      const ja = label(zone, c.tag);
+      el.querySelector(".ja").textContent = ja || c.tag;
+      el.querySelector(".en").textContent = ja ? c.tag : "";
+      el.querySelector(".w").textContent = c.w.toFixed(1);
+      el.querySelector("[data-a=down]").onclick = () => { c.w = Math.max(0.5, +(c.w - 0.1).toFixed(2)); changed(); };
+      el.querySelector("[data-a=up]").onclick = () => { c.w = Math.min(2, +(c.w + 0.1).toFixed(2)); changed(); };
+      el.querySelector("[data-a=del]").onclick = () => { S[zone].splice(i, 1); changed(); };
+      bindDrag(el.querySelector(".handle"), { kind: "zone", zone, index: i, el });
+      bindDrag(el.querySelector(".lbl"), { kind: "zone", zone, index: i, el, mouseOnly: true });
+      box.appendChild(el);
+    });
+  }
+  for (const b of $$("#outfitMode button")) b.setAttribute("aria-pressed", String(b.dataset.mode === S.outfitMode));
+  const ch = currentChar();
+  const note = $("#outfitNote");
+  note.textContent = S.outfitMode === "default" ? `キャラの標準の服を使います: ${ch && ch.outfit ? ch.outfit : "(なし)"}`
+    : S.outfitMode === "nude" ? "服を着せません(--no-outfit)。" : "";
+  $(".chips", $(".zone[data-zone=outfit]")).hidden = S.outfitMode === "nude";
+}
+
+// --- ドラッグ(マウスとタッチ) -------------------------------------------
+let drag = null;
+function bindDrag(handle, info) {
+  handle.addEventListener("pointerdown", ev => {
+    if (ev.button !== 0) return;
+    const touchPalette = info.fromPalette && ev.pointerType !== "mouse";
+    if (info.mouseOnly && ev.pointerType !== "mouse") return;
+    drag = { info, x: ev.clientX, y: ev.clientY, started: false, pointerId: ev.pointerId, touchPalette, src: handle };
+    if (!touchPalette) handle.setPointerCapture?.(ev.pointerId);
+  });
+  handle.addEventListener("pointermove", ev => {
+    if (!drag || drag.src !== handle || drag.touchPalette) return;
+    if (!drag.started && Math.hypot(ev.clientX - drag.x, ev.clientY - drag.y) > 6) startDrag(ev);
+    if (drag.started) moveDrag(ev);
+  });
+  handle.addEventListener("pointerup", ev => {
+    if (!drag || drag.src !== handle) return;
+    const d = drag; drag = null;
+    if (d.started) return endDrag(ev, d);
+    if (d.info.kind === "palette") addChip(d.info.defaultZone || activeZone, d.info.make());  // タップで追加
+  });
+  handle.addEventListener("pointercancel", () => { if (drag && drag.ghost) drag.ghost.remove(); clearOver(); drag = null; });
+}
+function startDrag(ev) {
+  drag.started = true;
+  const g = (drag.info.el || drag.src).cloneNode(true); g.classList.add("ghost");
+  document.body.appendChild(g); drag.ghost = g;
+  if (drag.info.el) drag.info.el.classList.add("placeholder");
+}
+function zoneAt(x, y) { const el = document.elementFromPoint(x, y); return el && el.closest(".zone"); }
+function clearOver() { $$(".zone.over").forEach(z => z.classList.remove("over")); }
+function moveDrag(ev) {
+  drag.ghost.style.left = ev.clientX + "px"; drag.ghost.style.top = ev.clientY + "px";
+  clearOver(); const z = zoneAt(ev.clientX, ev.clientY); if (z) z.classList.add("over");
+}
+function insertIndex(zoneEl, x, y) {
+  const chips = $$(".zchip", zoneEl);
+  for (let i = 0; i < chips.length; i++) {
+    const r = chips[i].getBoundingClientRect();
+    if (y < r.top) return i;
+    if (y <= r.bottom && x < r.left + r.width / 2) return i;
+  }
+  return chips.length;
+}
+function endDrag(ev, d) {
+  d.ghost.remove(); clearOver();
+  if (d.info.el) d.info.el.classList.remove("placeholder");
+  const z = zoneAt(ev.clientX, ev.clientY);
+  if (!z) return;
+  const zone = z.dataset.zone; let idx = insertIndex(z, ev.clientX, ev.clientY);
+  if (d.info.kind === "palette") { activeZone = zone; return addChip(zone, d.info.make(), idx); }
+  const [chip] = S[d.info.zone].splice(d.info.index, 1);
+  if (zone === d.info.zone && idx > d.info.index) idx--;
+  if (zone !== d.info.zone && S[zone].some(c => c.tag.toLowerCase() === chip.tag.toLowerCase())) { S[d.info.zone].splice(d.info.index, 0, chip); toast("もう入っています"); return renderZones(); }
+  if (zone === "outfit") S.outfitMode = "custom";
+  S[zone].splice(idx, 0, chip); changed();
+}
+
+// --- 設定 ---------------------------------------------------------------
+const currentChar = () => META.characters.find(c => c.id === $("#character").value);
+const charLora = ch => (ch && ch.lora && ch.lora[0]) || null;
+const stem = n => String(n || "").replace(/\.safetensors$/, "");
+function charDefaults(ch) {
+  const st = META.styles.find(s => s.id === (ch && ch.style));
+  const l = charLora(ch);
+  return {
+    lora: l ? stem(l.name) : "", loraStrength: l ? (l.strength ?? 0.8) : 0.8,
+    style: (ch && ch.style) || "", styleStrength: ch && ch.style_strength != null ? ch.style_strength : (st ? st.strength : 0.7),
+    cfg: ch && ch.cfg != null ? ch.cfg : 4.0,
+  };
+}
+function fillSelects() {
+  const ch = currentChar(), d = charDefaults(ch);
+  const hs = $("#hairstyle"); hs.innerHTML = `<option value="">いつもの髪型</option>` + (ch && ch.hairstyles || []).map(h => `<option>${h}</option>`).join("");
+  const lo = $("#lora"); lo.innerHTML = `<option value="">キャラの標準(${d.lora || "なし"})</option>` + META.loras.map(n => `<option>${n}</option>`).join("");
+  const sty = $("#style"); sty.innerHTML = `<option value="">キャラの標準(${d.style || "なし"})</option>` + META.styles.map(s => `<option value="${s.id}">${s.id}</option>`).join("") + `<option value="none">画風なし</option>`;
+}
+function setRange(id, v) { $("#" + id).value = v; }
+function applyDefaults() {
+  const d = charDefaults(currentChar());
+  setRange("loraStrength", d.loraStrength); setRange("styleStrength", d.styleStrength); setRange("cfg", d.cfg);
+  $("#lora").value = ""; $("#style").value = ""; $("#hairstyle").value = "";
+}
+function outputs() {
+  $("#loraOut").textContent = (+$("#loraStrength").value).toFixed(2);
+  $("#styleOut").textContent = (+$("#styleStrength").value).toFixed(2);
+  $("#cfgOut").textContent = (+$("#cfg").value).toFixed(1);
+  $("#styleStrength").disabled = $("#style").value === "none";
+}
+function buildState() {
+  const ch = currentChar(), d = charDefaults(ch);
+  const ls = +$("#loraStrength").value, ss = +$("#styleStrength").value, cfg = +$("#cfg").value;
+  const loraSel = $("#lora").value, styleSel = $("#style").value;
+  const loraName = loraSel || (Math.abs(ls - d.loraStrength) > 1e-6 && d.lora ? d.lora : "");
+  return {
+    character: $("#character").value, rating: $("#r18").checked ? "r18" : "general",
+    scene: S.scene, outfit: S.outfit, negative: S.negative, outfit_mode: S.outfitMode,
+    hairstyle: $("#hairstyle").value,
+    lora: loraName || null, lora_strength: loraName ? ls : null,
+    style: styleSel || null,
+    style_strength: styleSel === "none" ? null : (styleSel || Math.abs(ss - d.styleStrength) > 1e-6 ? ss : null),
+    cfg: Math.abs(cfg - d.cfg) > 1e-6 ? cfg : null,
+    count: $("#count").value, seed: $("#seed").value, name: $("#name").value,
+  };
+}
+function saveLocal() {
+  const id = $("#character").value; if (!id) return;
+  store.set("illustgen-ui:" + id, { S, hair: $("#hairstyle").value, lora: $("#lora").value, style: $("#style").value,
+    ls: $("#loraStrength").value, ss: $("#styleStrength").value, cfg: $("#cfg").value,
+    count: $("#count").value, name: $("#name").value, r18: $("#r18").checked });
+  store.set("illustgen-ui:last", id);
+}
+function loadLocal(id) {
+  fillSelects(); applyDefaults();
+  const v = store.get("illustgen-ui:" + id);
+  if (v) {
+    Object.assign(S, v.S || {});
+    for (const [k, sel] of [["hair", "#hairstyle"], ["lora", "#lora"], ["style", "#style"], ["ls", "#loraStrength"], ["ss", "#styleStrength"], ["cfg", "#cfg"], ["count", "#count"], ["name", "#name"]])
+      if (v[k] != null) $(sel).value = v[k];
+    if (v.r18 != null) $("#r18").checked = v.r18;
+  }
+}
+
+// --- コマンドと生成 -------------------------------------------------------
+let cmdTimer = null, lastCommand = "";
+function changed() { renderZones(); outputs(); saveLocal(); clearTimeout(cmdTimer); cmdTimer = setTimeout(refreshCommand, 200); }
+async function refreshCommand() {
+  const n = [...S.scene, ...S.outfit, ...S.negative].filter(c => Math.abs(c.w - 1) > 1e-6).length;
+  const warn = $("#warn");
+  warn.hidden = n <= 6;
+  warn.textContent = `強さを付けたタグが ${n} 個あります。多いと色が崩れやすいので、6 個くらいまでがおすすめです。`;
+  if (!S.scene.length) { $("#cmd").textContent = "シーンの欄にタグを入れると、ここにコマンドが出ます。"; $("#err").textContent = ""; lastCommand = ""; return; }
+  try { const j = await api("/api/command", buildState()); lastCommand = j.command; $("#cmd").textContent = j.command; $("#err").textContent = ""; }
+  catch (e) { lastCommand = ""; $("#cmd").textContent = "…"; $("#err").textContent = e.message; }
+}
+async function copyCommand() {
+  if (!lastCommand) return toast("コピーするコマンドがありません");
+  const text = "cd ~/clode/illust && source .venv/bin/activate\n" + lastCommand;
+  try { await navigator.clipboard.writeText(text); toast("コピーしました"); }
+  catch {
+    const ta = document.createElement("textarea"); ta.value = text; document.body.appendChild(ta); ta.select();
+    try { document.execCommand("copy"); toast("コピーしました"); } catch { toast("コピーできませんでした。手で選んでコピーしてください"); }
+    ta.remove();
+  }
+}
+function showImages(list, container) {
+  container.innerHTML = "";
+  for (const rel of list) {
+    const f = document.createElement("figure");
+    const seed = (rel.split("/").pop().match(/^(\d+)_/) || [])[1] || "";
+    f.innerHTML = `<img loading="lazy" alt=""><figcaption></figcaption>`;
+    f.querySelector("img").src = "/out/" + rel.split("/").map(encodeURIComponent).join("/");
+    f.querySelector("figcaption").textContent = seed ? "seed " + seed : rel.split("/").pop();
+    f.onclick = () => openLightbox(rel, seed);
+    container.appendChild(f);
+  }
+}
+async function generate() {
+  try {
+    const j = await api("/api/generate", buildState());
+    jobId = j.id; $("#generate").disabled = true; $("#stop").hidden = false;
+    $("#status").textContent = "生成を始めました…"; $("#log").hidden = false; $("#log").textContent = ""; $("#grid").innerHTML = "";
+    $("#results").scrollIntoView({ behavior: "smooth", block: "start" });
+    poll();
+  } catch (e) { $("#err").textContent = e.message; toast("生成できませんでした"); }
+}
+async function poll() {
+  clearTimeout(pollTimer);
+  if (!jobId) return;
+  try {
+    const j = await api("/api/job/" + jobId);
+    $("#log").textContent = j.log.join("\n"); $("#log").scrollTop = 1e9;
+    showImages(j.images, $("#grid"));
+    const label = { running: `生成中… ${j.progress}`, done: `できました(${j.images.length} 枚)${j.folder ? " → outputs/" + j.folder : ""}`, error: "止まりました。下のログを見てください。", stopped: "止めました。" }[j.status];
+    $("#status").textContent = label;
+    if (j.status === "running") { pollTimer = setTimeout(poll, 1500); return; }
+  } catch (e) { $("#status").textContent = e.message; }
+  $("#generate").disabled = false; $("#stop").hidden = true; jobId = null; loadRecent();
+}
+async function stopJob() { if (jobId) await api(`/api/job/${jobId}/stop`, {}).catch(() => {}); }
+async function loadRecent() {
+  const id = $("#character").value; const box = $("#recent"); box.innerHTML = "";
+  if (!id) return;
+  try {
+    const j = await api("/api/recent?char=" + encodeURIComponent(id));
+    for (const r of j.runs) {
+      if (!r.images.length) continue;
+      const h = document.createElement("h3"); h.textContent = r.folder; box.appendChild(h);
+      const g = document.createElement("div"); g.className = "grid"; box.appendChild(g); showImages(r.images.slice(0, 12), g);
+    }
+  } catch {}
+}
+function openLightbox(rel, seed) {
+  const lb = $("#lightbox"); $("img", lb).src = "/out/" + rel.split("/").map(encodeURIComponent).join("/");
+  $("#lbSeed").textContent = seed ? "seed " + seed : ""; $("#lbUse").hidden = !seed;
+  $("#lbUse").onclick = () => { $("#seed").value = seed; $("#count").value = 1; lb.classList.remove("open"); changed(); toast(`seed ${seed} を入れました(1 枚)`); };
+  lb.classList.add("open");
+}
+
+// --- 起動 ---------------------------------------------------------------
+async function init() {
+  try { [META, TAGS] = await Promise.all([api("/api/meta"), api("/api/tags")]); }
+  catch (e) { $("#err").textContent = "読み込めませんでした: " + e.message; return; }
+  for (const cat of TAGS.categories) for (const t of cat.tags) (cat.zone === "negative" ? JA_NEG : JA).set(t.tag.toLowerCase(), t.ja);
+  currentTab = TAGS.categories[0] && TAGS.categories[0].id;
+  const sel = $("#character");
+  sel.innerHTML = META.characters.map(c => `<option value="${c.id}">${c.id}${c.error ? "(YAML に誤り)" : ""}</option>`).join("");
+  if (!META.characters.length) $("#err").textContent = "characters/ にキャラがありません。";
+  const last = store.get("illustgen-ui:last");
+  if (last && META.characters.some(c => c.id === last)) sel.value = last;
+  loadLocal(sel.value);
+  renderTabs(); renderPalette(); renderPresets(); changed(); loadRecent();
+
+  sel.onchange = () => { S.scene = []; S.outfit = []; S.negative = []; S.outfitMode = "default"; $("#name").value = ""; loadLocal(sel.value); changed(); loadRecent(); };
+  for (const id of ["hairstyle", "lora", "style", "loraStrength", "styleStrength", "cfg", "count", "seed", "name", "r18"]) $("#" + id).addEventListener("input", changed);
+  $("#search").addEventListener("input", renderPalette);
+  for (const b of $$("#outfitMode button")) b.onclick = () => { S.outfitMode = b.dataset.mode; changed(); };
+  for (const b of $$(".clear")) b.onclick = ev => { ev.stopPropagation(); S[b.dataset.zone] = []; changed(); };
+  for (const b of $$("[data-reset]")) b.onclick = () => {
+    const d = charDefaults(currentChar()), k = b.dataset.reset;
+    if (k === "lora") { $("#lora").value = ""; setRange("loraStrength", d.loraStrength); }
+    if (k === "style") { $("#style").value = ""; setRange("styleStrength", d.styleStrength); }
+    if (k === "cfg") setRange("cfg", d.cfg);
+    changed();
+  };
+  for (const z of $$(".zone")) {
+    z.addEventListener("click", ev => { if (ev.target.closest("button, input")) return; activeZone = z.dataset.zone; renderZones(); });
+    const input = $(".addrow input", z), btn = $(".addrow button", z);
+    const add = () => { for (const c of parseTags(input.value)) addChip(z.dataset.zone, c); input.value = ""; };
+    btn.onclick = add; input.addEventListener("keydown", ev => { if (ev.key === "Enter") add(); });
+    input.addEventListener("focus", () => { activeZone = z.dataset.zone; renderZones(); });
+  }
+  $("#copy").onclick = copyCommand; $("#generate").onclick = generate; $("#stop").onclick = stopJob;
+  $("#lbClose").onclick = () => $("#lightbox").classList.remove("open");
+  $("#lightbox").addEventListener("click", ev => { if (ev.target.id === "lightbox") ev.currentTarget.classList.remove("open"); });
+}
+init();
+</script>
+</body>
+</html>

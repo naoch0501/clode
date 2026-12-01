@@ -1,0 +1,265 @@
+# 画面（python -m illustgen ui）のタグ置き場に並べるタグ。
+#   ja: 画面に出す日本語 / tag: 実際に入るタグ / w: 置いたときの強さ（省略時 1.0）
+# カテゴリは categories の順に表示する。zone: negative のものはネガティブ欄が既定の置き場所。
+categories:
+  - id: pose
+    ja: ポーズ
+    tags:
+      - {ja: I字バランス, tag: standing split, w: 1.2}
+      - {ja: 脚を上げる, tag: leg up}
+      - {ja: 片脚立ち, tag: standing on one leg}
+      - {ja: M字開脚, tag: m legs, w: 1.2}
+      - {ja: 脚を開く, tag: spread legs}
+      - {ja: しゃがむ, tag: squatting}
+      - {ja: がに股, tag: bow-legged}
+      - {ja: 四つんばい, tag: on all fours}
+      - {ja: 膝立ち, tag: kneeling}
+      - {ja: 座る, tag: sitting}
+      - {ja: 立つ, tag: standing}
+      - {ja: 前かがみ, tag: leaning forward}
+      - {ja: ブリッジ, tag: bridge pose, w: 1.2}
+      - {ja: 体を傾ける, tag: leaning to the side}
+      - {ja: 首をかしげる, tag: head tilt}
+      - {ja: 腰に手, tag: hand on hip}
+      - {ja: 両腕を上げる, tag: arms up}
+      - {ja: 腕を広げる, tag: arms spread}
+      - {ja: ダブルピース, tag: double v}
+      - {ja: ピース, tag: v}
+      - {ja: フェラのジェスチャー, tag: fellatio gesture, w: 1.3}
+      - {ja: ウインク, tag: one eye closed}
+      - {ja: スカートたくし上げ, tag: skirt lift}
+      - {ja: 自分でスカートを持ち上げる, tag: lifting own skirt}
+      - {ja: 見せつける, tag: presenting}
+      - {ja: ポンポンを持つ, tag: holding pom poms, w: 1.2}
+      - {ja: 振り返る, tag: looking back}
+  - id: camera
+    ja: 構図・アングル
+    tags:
+      - {ja: 下から見上げる, tag: from below, w: 1.2}
+      - {ja: 上から見下ろす, tag: from above, w: 1.2}
+      - {ja: 横から, tag: from side}
+      - {ja: 後ろから, tag: from behind}
+      - {ja: 正面, tag: front view}
+      - {ja: 主観視点, tag: pov}
+      - {ja: 全身, tag: full body}
+      - {ja: 引きの構図, tag: wide shot}
+      - {ja: 太ももから上, tag: cowboy shot}
+      - {ja: 上半身, tag: upper body}
+      - {ja: アップ, tag: close-up}
+      - {ja: こっちを見る, tag: looking at viewer}
+      - {ja: 見下ろす目線, tag: looking down at viewer}
+      - {ja: 見上げる目線, tag: looking up at viewer}
+      - {ja: 目をそらす, tag: looking away}
+      - {ja: スカートの中, tag: upskirt}
+      - {ja: 胸元のぞき, tag: downblouse, w: 1.2}
+  - id: face
+    ja: 表情
+    tags:
+      - {ja: 笑顔, tag: smile}
+      - {ja: 口を開ける, tag: open mouth}
+      - {ja: 口を閉じる, tag: closed mouth}
+      - {ja: 舌を出す, tag: tongue out}
+      - {ja: 元気, tag: cheerful}
+      - {ja: 優しい笑み, tag: gentle smile}
+      - {ja: 照れ笑い, tag: shy smile}
+      - {ja: 誘う笑み, tag: seductive smile}
+      - {ja: 得意げ, tag: smug}
+      - {ja: 恥ずかしがる, tag: embarrassed}
+      - {ja: 赤面, tag: blush}
+      - {ja: ほんのり赤面, tag: light blush}
+      - {ja: 驚く, tag: surprised}
+      - {ja: 目を丸くする, tag: wide-eyed}
+      - {ja: 困惑, tag: confused}
+      - {ja: 涙目, tag: tears}
+      - {ja: 目を細める, tag: half-closed eyes}
+      - {ja: うっとり, tag: blissful}
+      - {ja: アヘ顔, tag: ahegao, w: 1.2}
+      - {ja: 白目をむく, tag: rolling eyes}
+      - {ja: ハート目, tag: heart-shaped pupils}
+      - {ja: 気づいていない, tag: oblivious}
+      - {ja: 八重歯, tag: fang}
+      - {ja: もにょもにょ口, tag: wavy mouth}
+      - {ja: よだれ, tag: saliva}
+      - {ja: 汗, tag: sweat}
+  - id: outfit
+    ja: 服装
+    tags:
+      - {ja: バニーガール, tag: playboy bunny}
+      - {ja: うさ耳, tag: rabbit ears}
+      - {ja: 黒レオタード, tag: black leotard}
+      - {ja: 網タイツ, tag: fishnet pantyhose}
+      - {ja: 黒タイツ, tag: black pantyhose}
+      - {ja: チアリーダー, tag: cheerleader}
+      - {ja: 丈の短いトップス, tag: crop top}
+      - {ja: プリーツミニスカート, tag: pleated miniskirt}
+      - {ja: 白いスカート, tag: white skirt}
+      - {ja: スニーカー, tag: sneakers}
+      - {ja: 白い靴下, tag: white socks}
+      - {ja: 白ビキニ, tag: white bikini}
+      - {ja: 黒ビキニ, tag: black bikini}
+      - {ja: マイクロビキニ, tag: micro bikini}
+      - {ja: 紐ビキニ, tag: string bikini}
+      - {ja: 競泳水着, tag: competition swimsuit}
+      - {ja: ハイレグレオタード, tag: highleg leotard}
+      - {ja: えぐいハイレグ, tag: extreme highleg}
+      - {ja: ぴちぴち, tag: skin tight}
+      - {ja: ラバースーツ, tag: latex bodysuit}
+      - {ja: 牛柄ビキニ, tag: cow print bikini}
+      - {ja: テニスウェア, tag: tennis uniform}
+      - {ja: 婦警, tag: policewoman}
+      - {ja: ブカブカTシャツ, tag: oversized t-shirt}
+      - {ja: バスタオル一枚, tag: naked towel}
+      - {ja: 全裸, tag: completely nude}
+      - {ja: ノーパン, tag: no panties, w: 1.2}
+      - {ja: ノーブラ, tag: no bra}
+      - {ja: 白い猫耳帽子, tag: animal ear headwear}
+      - {ja: 破れた服, tag: torn clothes}
+      - {ja: 破れたタイツ, tag: torn pantyhose, w: 1.2}
+      - {ja: 股の破れ, tag: crotch tear}
+      - {ja: 服をずらす, tag: clothes pull}
+      - {ja: レオタードをずらす, tag: leotard aside}
+      - {ja: パンツを脚まで下ろす, tag: panties around legs}
+  - id: body
+    ja: 体
+    tags:
+      - {ja: 細身, tag: slender, w: 1.2}
+      - {ja: 細いウエスト, tag: slim waist}
+      - {ja: 普通の胸, tag: medium breasts}
+      - {ja: 巨乳, tag: large breasts}
+      - {ja: 乳首, tag: nipples}
+      - {ja: 乳首ポロリ, tag: nipple slip, w: 1.2}
+      - {ja: 胸を出す, tag: breasts out}
+      - {ja: 下乳, tag: underboob}
+      - {ja: 乳輪はみ出し, tag: areola slip}
+      - {ja: 乳輪, tag: areolae}
+      - {ja: 大きい乳輪, tag: large areolae}
+      - {ja: 乳首が浮く, tag: covered nipples}
+      - {ja: 胸がつぶれる, tag: compressed breasts}
+      - {ja: 紐の食い込み, tag: skindentation}
+      - {ja: 股の食い込み, tag: cameltoe}
+      - {ja: まんこ, tag: pussy}
+      - {ja: くぱぁ, tag: spread pussy}
+      - {ja: 陰毛, tag: female pubic hair}
+      - {ja: 剛毛, tag: thick pubic hair}
+      - {ja: 陰毛はみ出し, tag: pubic hair peek}
+      - {ja: パイパン, tag: hairless pussy}
+      - {ja: お尻, tag: ass}
+      - {ja: 無修正, tag: uncensored}
+      - {ja: 絆創膏(乳首), tag: bandaid on nipple}
+      - {ja: 絆創膏(まんこ), tag: bandaid on pussy}
+  - id: act
+    ja: 行為
+    tags:
+      - {ja: 1人だけ, tag: solo}
+      - {ja: 男1人, tag: 1boy}
+      - {ja: 顔なしの男, tag: faceless male}
+      - {ja: 男の体は画面外, tag: male body out of frame}
+      - {ja: 女の子を主役に, tag: solo focus}
+      - {ja: フェラ, tag: fellatio}
+      - {ja: 亀頭舐め, tag: licking glans}
+      - {ja: 裏筋舐め, tag: licking underside of penis}
+      - {ja: パイズリ, tag: paizuri}
+      - {ja: 手コキ, tag: handjob}
+      - {ja: ダブル手コキ, tag: double handjob}
+      - {ja: ちんこ目隠し, tag: penis over eyes, w: 1.2}
+      - {ja: 騎乗位, tag: cowgirl position}
+      - {ja: バック, tag: sex from behind}
+      - {ja: 立ちバック, tag: standing sex}
+      - {ja: 腕をつかまれる, tag: arm grab}
+      - {ja: 挿入, tag: vaginal}
+      - {ja: まさぐられる, tag: groping}
+      - {ja: 胸を揉まれる, tag: breast grab}
+      - {ja: オナニー, tag: female masturbation}
+      - {ja: 指でいじる, tag: fingering}
+      - {ja: 異物挿入, tag: object insertion}
+      - {ja: 触手, tag: tentacles}
+      - {ja: スライム, tag: slime monster}
+      - {ja: 搾乳機, tag: milking machine}
+      - {ja: おしっこ, tag: peeing}
+      - {ja: 見つかる, tag: caught}
+      - {ja: お腹が突き出る, tag: stomach bulge}
+  - id: fluid
+    ja: 汁・エフェクト
+    tags:
+      - {ja: マン汁, tag: pussy juice}
+      - {ja: 垂れる, tag: dripping}
+      - {ja: マン汁が太ももに垂れる, tag: pussy juice trail}
+      - {ja: 中出し, tag: creampie}
+      - {ja: 精液が垂れる, tag: cum drip}
+      - {ja: 精液だまり, tag: cum puddle}
+      - {ja: ぶっかけ, tag: bukkake}
+      - {ja: 顔射, tag: facial}
+      - {ja: おしっこの流れ, tag: pee stream}
+      - {ja: 水たまり, tag: puddle}
+      - {ja: 母乳, tag: lactation}
+      - {ja: 濡れている, tag: wet}
+      - {ja: ハート, tag: heart}
+      - {ja: キラキラ, tag: sparkle}
+      - {ja: 湯気, tag: steam}
+      - {ja: 録画中(REC)の枠, tag: recording}
+  - id: scene
+    ja: 背景・光
+    tags:
+      - {ja: 白い背景, tag: white background}
+      - {ja: シンプルな背景, tag: simple background}
+      - {ja: 室内, tag: indoors}
+      - {ja: 寝室, tag: bedroom}
+      - {ja: お風呂場, tag: bathroom}
+      - {ja: 屋外, tag: outdoors}
+      - {ja: 森, tag: forest}
+      - {ja: 茂み, tag: bushes}
+      - {ja: プールサイド, tag: poolside}
+      - {ja: 浜辺, tag: beach}
+      - {ja: テニスコート, tag: tennis court}
+      - {ja: 昼, tag: daytime}
+      - {ja: 明るい, tag: bright}
+      - {ja: やわらかい光, tag: soft lighting}
+      - {ja: 自然な色, tag: natural colors}
+      - {ja: パステルカラー, tag: pastel colors}
+  - id: negative
+    ja: よく使うネガティブ
+    zone: negative
+    tags:
+      - {ja: モザイクなし, tag: censored}
+      - {ja: 女の子は1人, tag: multiple girls}
+      - {ja: 男は1人(2人目を防ぐ), tag: 2boys, w: 1.3}
+      - {ja: ちんこは1本, tag: multiple penises}
+      - {ja: 男を描かない, tag: 1boy}
+      - {ja: ちんこを描かない, tag: penis}
+      - {ja: 男の顔を描かない, tag: male face}
+      - {ja: 並べた絵にしない, tag: multiple views}
+      - {ja: 文字を入れない, tag: text}
+      - {ja: 暗くしない, tag: dark}
+      - {ja: 色を濃くしすぎない, tag: oversaturated}
+      - {ja: 足を切らない, tag: cropped legs}
+      - {ja: 脚をつかまない, tag: holding own leg, w: 1.2}
+      - {ja: パンツを描かない, tag: panties}
+      - {ja: 乳首を隠さない, tag: covered nipples}
+      - {ja: 陰毛を描かない, tag: pubic hair}
+      - {ja: パーカーを混ぜない, tag: hoodie}
+      - {ja: ビキニを混ぜない, tag: bikini}
+      - {ja: リボンを描かない, tag: hair bow, w: 1.2}
+      - {ja: 笑顔にしない, tag: smile}
+
+# セット: まとめて置く組み合わせ（よく使ったプロンプトから）
+presets:
+  - ja: チアI字バランス
+    scene: "solo, full body, (standing split:1.2), leg up, arms up, (holding pom poms:1.2), underboob, (nipple slip:1.2), nipples, no panties, pussy, pussy juice, female pubic hair, uncensored, upskirt, smile, blush, looking at viewer, white background, simple background, bright, soft lighting, natural colors"
+    outfit: "cheerleader, crop top, sleeveless, pleated miniskirt, white skirt, sneakers, white socks"
+    negative: "censored, panties, multiple girls, multiple views, 1boy, text, dark, cropped legs, holding own leg, covered nipples, extra pom poms, oversaturated"
+  - ja: しゃがみ目隠し中出し
+    scene: "solo focus, completely nude, (front view:1.2), from front, facing viewer, squatting, spread legs, double v, (penis over eyes:1.2), 1boy, male body out of frame, after sex, creampie, cum in pussy, cum drip, pussy, female pubic hair, nipples, open mouth, tongue out, blush, sweat, uncensored, full body, white background, simple background, bright, soft lighting, natural colors"
+    no_outfit: true
+    negative: "censored, (multiple girls:1.2), multiple views, 2boys, male face, dark, oversaturated, from side, from above, from below, from behind, dutch angle"
+  - ja: バニーのフェラアピール
+    scene: "solo, (fellatio gesture:1.3), hand near mouth, tongue out, open mouth, saliva, blush, half-closed eyes, looking at viewer, leaning forward, cowboy shot, white background, simple background, bright, soft lighting, natural colors"
+    outfit: "playboy bunny, black leotard, strapless leotard, rabbit ears, fake animal ears, detached collar, bowtie, wrist cuffs, fishnet pantyhose, high heels, rabbit tail"
+    negative: "censored, multiple views, 2girls, 1boy, penis, dark, oversaturated"
+  - ja: バスタオルぽろり
+    scene: "solo, (towel slipping:1.2), towel falling, (nipple slip:1.2), breasts out, nipples, wet, wet hair, steam, after bath, surprised, blush, open mouth, holding towel, looking at viewer, cowboy shot, bathroom, indoors, bright, soft lighting, natural colors"
+    outfit: "(naked towel:1.2), white towel, towel around body"
+    negative: "censored, bikini, multiple views, 2girls, 1boy, text, dark, oversaturated"
+  - ja: パイズリフェラ
+    scene: "solo focus, completely nude, (paizuri:1.2), fellatio, paizuri fellatio, penis between breasts, glans in mouth, breasts squeezed together, hands on own breasts, nipples, 1boy, faceless male, pov, from above, looking up at viewer, saliva, blush, half-closed eyes, heart, upper body, indoors, bright, soft lighting, natural colors"
+    no_outfit: true
+    negative: "censored, mosaic censoring, bikini, multiple views, 2girls, (2boys:1.2), multiple penises, male face, text, dark, oversaturated"

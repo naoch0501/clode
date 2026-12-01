@@ -511,3 +511,145 @@ def test_lora_name_without_extension(tmp_path):
         encoding="utf-8")
     ch = Character.load(d)
     assert ch.lora[0]["name"] == "c_oc.safetensors"
+
+
+# --- 画面（ui） -------------------------------------------------------------------
+def ui_root(tmp_path):
+    root = tmp_path / "uiroot"
+    write_char(root / "characters/suu", reference_images=[], lora=[{"name": "suu_oc.safetensors", "strength": 0.9}],
+               hairstyles={"ponytail": "short ponytail"}, outfit="succubus")
+    (root / "styles/fav").mkdir(parents=True)
+    (root / "styles/fav/style.yaml").write_text("name: fav\nsource: own\ntrigger: fav_style\nstrength: 0.8\n")
+    return root
+
+
+def test_ui_build_args(tmp_path):
+    from illustgen import ui
+    root = ui_root(tmp_path)
+    args = ui.build_args({
+        "character": "suu", "rating": "r18", "count": 8, "outfit_mode": "nude", "hairstyle": "ponytail",
+        "scene": [{"tag": "standing split", "w": 1.2}, {"tag": "smile", "w": 1}],
+        "negative": [{"tag": "2boys", "w": 1.3}], "style": "fav", "style_strength": 0.9,
+        "lora": "suu_oc", "lora_strength": 0.7, "cfg": 3.5, "seed": "12", "name": "チア",
+    }, root)
+    assert args[:3] == ["generate", "-c", "characters/suu"]
+    pairs = dict(zip(args, args[1:]))
+    assert pairs["-s"] == "(standing split:1.2), smile"
+    assert pairs["--negative"] == "(2boys:1.3)"
+    assert pairs["--style"] == "styles/fav" and pairs["--style-strength"] == "0.9"
+    assert pairs["--lora"] == "suu_oc:0.7" and pairs["--cfg"] == "3.5" and pairs["--seed"] == "12"
+    assert pairs["--hairstyle"] == "ponytail" and pairs["-n"] == "8" and pairs["--name"] == "チア"
+    assert "--no-outfit" in args and "-r" in args
+    cmd = ui.command_text(args)
+    assert cmd.startswith("python -m illustgen generate") and "'(standing split:1.2), smile'" in cmd
+
+    custom = ui.build_args({"character": "suu", "scene": "sitting", "outfit_mode": "custom",
+                            "outfit": [{"tag": "white bikini"}], "style": "none"}, root)
+    assert dict(zip(custom, custom[1:]))["--outfit"] == "white bikini" and "--no-style" in custom
+    with pytest.raises(ui.UIError):
+        ui.build_args({"character": "suu", "scene": "sitting", "hairstyle": "nope"}, root)
+    with pytest.raises(ui.UIError):
+        ui.build_args({"character": "nobody", "scene": "sitting"}, root)
+    with pytest.raises(ui.UIError):
+        ui.build_args({"character": "suu", "scene": "sitting", "lora": "../../x"}, root)
+
+
+def test_ui_blocks_unsafe_text(tmp_path):
+    from illustgen import ui
+    root = ui_root(tmp_path)
+    with pytest.raises(safety.SafetyError):
+        ui.build_args({"character": "suu", "scene": [{"tag": "loli"}]}, root)
+    with pytest.raises(safety.SafetyError):
+        ui.build_args({"character": "suu", "scene": "sitting", "outfit_mode": "custom", "outfit": "school uniform, schoolgirl"}, root)
+
+
+def test_ui_tag_dictionary_is_safe():
+    from illustgen import ui
+    data = ui.load_tags()
+    seen = 0
+    for cat in data["categories"]:
+        for t in cat["tags"]:
+            assert t["ja"] and t["tag"]
+            if cat.get("zone") != "negative":
+                safety.check_prompt(t["tag"], t["ja"])  # 日本語の表示名はプロンプトに入らない
+            seen += 1
+    for p in data["presets"]:
+        safety.check_prompt(p["scene"], p["ja"])
+        safety.check_prompt(p.get("outfit", ""), p["ja"])
+    assert seen > 100
+
+
+def test_ui_server(tmp_path):
+    import urllib.request
+    import urllib.error
+    from illustgen import ui
+    root = ui_root(tmp_path)
+    out = tmp_path / "out"
+    (out / "suu/run1").mkdir(parents=True)
+    png(out / "suu/run1/5_0.png")
+    (tmp_path / "secret.png").write_bytes(b"x")
+    app = ui.App(root=root, out_dir=out)
+    httpd = ui.ThreadingHTTPServer(("127.0.0.1", 0), ui.make_handler(app, {"127.0.0.1", "localhost"}))
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    base = f"http://127.0.0.1:{httpd.server_port}"
+
+    def get(path, headers=None):
+        return urllib.request.urlopen(urllib.request.Request(base + path, headers=headers or {}))
+
+    def post(path, body, ctype="application/json"):
+        req = urllib.request.Request(base + path, data=json.dumps(body).encode(), headers={"Content-Type": ctype})
+        return urllib.request.urlopen(req)
+    try:
+        assert "プロンプト組み立て" in get("/").read().decode()
+        meta = json.loads(get("/api/meta").read())
+        assert [c["id"] for c in meta["characters"]] == ["suu"] and meta["styles"][0]["id"] == "fav"
+        r = json.loads(post("/api/command", {"character": "suu", "scene": [{"tag": "smile", "w": 1.2}]}).read())
+        assert "(smile:1.2)" in r["command"] and r["weighted"] == 1
+        assert get("/out/suu/run1/5_0.png").read()[:4] == b"\x89PNG"
+        recent = json.loads(get("/api/recent?char=suu").read())
+        assert recent["runs"][0]["images"] == ["suu/run1/5_0.png"]
+        for bad in ("/out/../secret.png", "/out/%2e%2e/secret.png"):
+            with pytest.raises(urllib.error.HTTPError) as e:
+                get(bad)
+            assert e.value.code == 404
+        with pytest.raises(urllib.error.HTTPError) as e:
+            post("/api/command", {"character": "suu", "scene": "smile"}, ctype="text/plain")
+        assert e.value.code == 415
+        with pytest.raises(urllib.error.HTTPError) as e:
+            get("/api/meta", {"Host": "evil.example"})
+        assert e.value.code == 403
+        with pytest.raises(urllib.error.HTTPError) as e:
+            post("/api/command", {"character": "suu", "scene": "loli"})
+        assert e.value.code == 400 and "安全チェック" in json.loads(e.value.read())["error"]
+    finally:
+        httpd.shutdown()
+
+
+def test_ui_generate_job(tmp_path):
+    """画面の「生成」が、いつもの generate を別プロセスで動かして画像を返すこと。"""
+    from illustgen import ui
+    server = HTTPServer(("127.0.0.1", 0), FakeComfy)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    cfg = __import__("yaml").safe_load((ROOT / "config.example.yaml").read_text())
+    cfg["comfyui"]["url"] = f"http://127.0.0.1:{server.server_port}"
+    cfg["output_dir"] = str(tmp_path / "out")
+    cfg["audit_log"] = str(tmp_path / "out/audit.jsonl")
+    cfg_path = tmp_path / "config.yaml"
+    cfg_path.write_text(json.dumps(cfg))
+    root = ui_root(tmp_path)
+    app = ui.App(root=root, config=str(cfg_path), out_dir=tmp_path / "out")
+    try:
+        job = app.start(ui.build_args({"character": "suu", "scene": "sitting", "seed": 7, "count": 2}, root))
+        with pytest.raises(ui.UIError):
+            app.start(ui.build_args({"character": "suu", "scene": "sitting"}, root))
+        job.proc.wait(timeout=60)
+        for _ in range(50):
+            if job.status != "running":
+                break
+            __import__("time").sleep(0.1)
+        info = job.info(app.out_root)
+    finally:
+        server.shutdown()
+    assert info["status"] == "done", info["log"]
+    assert [Path(i).name for i in info["images"]] == ["7_0.png", "8_0.png"]
+    assert info["folder"].startswith("suu/")

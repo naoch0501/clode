@@ -1,0 +1,417 @@
+"""プロンプトを画面で組み立てて生成する（python -m illustgen ui）。
+
+標準ライブラリの http.server だけで動く小さなサーバー。生成はいつもの
+`python -m illustgen generate ...` を別プロセスで実行するので、安全チェック・保存先・
+prompt.txt はコマンドから実行したときと同じになる。
+"""
+from __future__ import annotations
+
+import json
+import mimetypes
+import os
+import re
+import shlex
+import subprocess
+import sys
+import threading
+import time
+import uuid
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import parse_qs, unquote, urlparse
+
+import yaml
+
+from . import lora, safety
+from .character import Character, ConfigFileError
+
+PKG = Path(__file__).resolve().parent
+ROOT = PKG.parent
+UI_DIR = PKG / "ui"
+LORA_DIR = ROOT.parent / "ComfyUI" / "models" / "loras"
+SAFE_NAME = re.compile(r"^[A-Za-z0-9_.\-]+$")
+IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".webp"}
+
+
+class UIError(Exception):
+    """画面に日本語で返すエラー。"""
+
+
+# --- 一覧 ----------------------------------------------------------------------
+def list_characters(root: Path = ROOT) -> list[dict]:
+    out = []
+    base = root / "characters"
+    if not base.is_dir():
+        return out
+    for d in sorted(base.iterdir()):
+        if d.name == "example" or not (d / "character.yaml").exists():
+            continue
+        item = {"id": d.name}
+        try:
+            c = Character.load(d)
+            item.update({
+                "name": c.name, "lora": c.lora, "style": Path(c.style).name if c.style else "",
+                "style_strength": c.style_strength, "cfg": c.cfg, "outfit": c.outfit,
+                "hairstyles": list(c.hairstyles),
+            })
+        except (ConfigFileError, safety.SafetyError, OSError, ValueError) as e:
+            item["error"] = str(e)
+        out.append(item)
+    return out
+
+
+def list_styles(root: Path = ROOT) -> list[dict]:
+    out = []
+    base = root / "styles"
+    if not base.is_dir():
+        return out
+    for d in sorted(base.iterdir()):
+        if d.name == "example" or not (d / "style.yaml").exists():
+            continue
+        try:
+            s = lora.Style.load(d)
+            out.append({"id": d.name, "trigger": s.trigger or lora.default_style_trigger(d), "strength": s.strength})
+        except (ConfigFileError, safety.SafetyError, OSError, ValueError) as e:
+            out.append({"id": d.name, "error": str(e)})
+    return out
+
+
+def list_loras(lora_dir: Path = LORA_DIR) -> list[str]:
+    if not lora_dir.is_dir():
+        return []
+    return sorted(p.stem for p in lora_dir.glob("*.safetensors"))
+
+
+def load_tags() -> dict:
+    return yaml.safe_load((UI_DIR / "tags.yaml").read_text(encoding="utf-8"))
+
+
+# --- コマンドを作る ---------------------------------------------------------------
+def fmt_tag(tag: str, w=1.0) -> str:
+    tag = str(tag).strip().strip(",").strip()
+    try:
+        w = round(float(w), 2)
+    except (TypeError, ValueError):
+        w = 1.0
+    return tag if w == 1.0 else f"({tag}:{w:g})"
+
+
+def join_tags(chips) -> str:
+    if isinstance(chips, str):
+        return chips.strip()
+    return ", ".join(fmt_tag(c.get("tag", ""), c.get("w", 1.0)) for c in chips or [] if str(c.get("tag", "")).strip())
+
+
+def _num(v, lo, hi, kind=float, label="値"):
+    if v is None or v == "":
+        return None
+    try:
+        x = kind(v)
+    except (TypeError, ValueError):
+        raise UIError(f"{label}は数字にしてください（今の値: {v}）。") from None
+    if not lo <= x <= hi:
+        raise UIError(f"{label}は {lo}〜{hi} にしてください（今の値: {v}）。")
+    return x
+
+
+def build_args(state: dict, root: Path = ROOT) -> list[str]:
+    """画面の状態から generate の引数を作る（python -m illustgen の後ろに付く部分）。"""
+    chars = {c["id"]: c for c in list_characters(root)}
+    cid = str(state.get("character") or "")
+    if cid not in chars:
+        raise UIError("キャラを選んでください。")
+    char = chars[cid]
+    if "error" in char:
+        raise UIError(f"{cid} の character.yaml を読み込めません: {char['error']}")
+
+    scene = join_tags(state.get("scene"))
+    if not scene:
+        raise UIError("シーンの欄にタグを1つ以上入れてください。")
+    safety.check_prompt(scene, "シーン")
+    args = ["generate", "-c", f"characters/{cid}"]
+    if state.get("rating", "r18") == "r18":
+        args += ["-r", "r18"]
+    count = _num(state.get("count"), 1, 500, int, "枚数")
+    if count:
+        args += ["-n", str(count)]
+
+    mode = state.get("outfit_mode", "default")
+    if mode == "nude":
+        args.append("--no-outfit")
+    elif mode == "custom":
+        outfit = join_tags(state.get("outfit"))
+        if outfit:
+            safety.check_prompt(outfit, "服装")
+            args += ["--outfit", outfit]
+
+    hair = state.get("hairstyle") or ""
+    if hair:
+        if hair not in char.get("hairstyles", []):
+            raise UIError(f"髪型 '{hair}' は {cid} の hairstyles にありません。")
+        args += ["--hairstyle", hair]
+
+    style = state.get("style")  # None: キャラの標準 / "none": 画風なし / 名前
+    if style == "none":
+        args.append("--no-style")
+    elif style:
+        if style not in {s["id"] for s in list_styles(root)}:
+            raise UIError(f"画風 '{style}' が styles/ にありません。")
+        args += ["--style", f"styles/{style}"]
+    ss = _num(state.get("style_strength"), 0, 3, float, "画風の強さ")
+    if ss is not None and style != "none":
+        args += ["--style-strength", f"{ss:g}"]
+
+    lname = state.get("lora")
+    if lname:
+        if not SAFE_NAME.match(str(lname)):
+            raise UIError(f"LoRA の名前に使えない文字があります: {lname}")
+        ls = _num(state.get("lora_strength"), 0, 3, float, "LoRA の強さ") or 0.8
+        args += ["--lora", f"{lname}:{ls:g}"]
+
+    cfg = _num(state.get("cfg"), 1, 30, float, "CFG")
+    if cfg is not None:
+        args += ["--cfg", f"{cfg:g}"]
+    seed = _num(state.get("seed"), 0, 2**32 - 1, int, "シード")
+    if seed is not None:
+        args += ["--seed", str(seed)]
+
+    args += ["-s", scene]
+    negative = join_tags(state.get("negative"))
+    if negative:
+        args += ["--negative", negative]
+    name = str(state.get("name") or "").strip()
+    if name:
+        args += ["--name", name]
+    return args
+
+
+def command_text(args: list[str]) -> str:
+    return "python -m illustgen " + shlex.join(args)
+
+
+def weighted_count(state: dict) -> int:
+    n = 0
+    for zone in ("scene", "outfit", "negative"):
+        chips = state.get(zone) or []
+        if isinstance(chips, list):
+            n += sum(1 for c in chips if abs(float(c.get("w", 1.0) or 1.0) - 1.0) > 1e-6)
+    return n
+
+
+# --- 生成ジョブ ---------------------------------------------------------------------
+class Job:
+    def __init__(self, argv: list[str], cwd: Path):
+        self.id = uuid.uuid4().hex[:12]
+        self.lines: list[str] = []
+        self.images: list[str] = []
+        self.folder = ""
+        self.status = "running"
+        self.returncode = None
+        self.started = time.time()
+        env = {**os.environ, "PYTHONUNBUFFERED": "1", "PYTHONIOENCODING": "utf-8",
+               "PYTHONPATH": os.pathsep.join(p for p in (str(ROOT), os.environ.get("PYTHONPATH", "")) if p)}
+        self.proc = subprocess.Popen(argv, cwd=cwd, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                     text=True, encoding="utf-8", errors="replace", bufsize=1)
+        threading.Thread(target=self._read, daemon=True).start()
+
+    def _read(self):
+        for line in self.proc.stdout:
+            line = line.rstrip("\n")
+            self.lines.append(line)
+            del self.lines[:-300]
+            m = re.search(r"保存:\s*(.+)$", line)
+            if m:
+                self.images.append(m.group(1).strip())
+            m = re.search(r"フォルダ:\s*(.+)$", line)
+            if m:
+                self.folder = m.group(1).strip()
+        self.returncode = self.proc.wait()
+        if self.status == "running":
+            self.status = "done" if self.returncode == 0 else "error"
+
+    def stop(self):
+        if self.status == "running":
+            self.status = "stopped"
+            self.proc.terminate()
+
+    def info(self, out_root: Path) -> dict:
+        def rel(p):
+            try:
+                return Path(p).resolve().relative_to(out_root.resolve()).as_posix()
+            except ValueError:
+                return None
+        progress = ""
+        for line in reversed(self.lines):
+            m = re.match(r"\[(\d+)/(\d+)\]", line)
+            if m:
+                progress = f"{m.group(1)}/{m.group(2)}"
+                break
+        return {"id": self.id, "status": self.status, "returncode": self.returncode, "progress": progress,
+                "log": self.lines[-40:], "images": [r for r in map(rel, self.images) if r],
+                "folder": rel(self.folder) if self.folder else ""}
+
+
+# --- サーバー -----------------------------------------------------------------------
+class App:
+    def __init__(self, root: Path = ROOT, config: str | None = None, python: str = sys.executable,
+                 out_dir: Path | None = None):
+        self.root = root
+        self.config = config
+        self.python = python
+        self.out_root = out_dir or (root / "outputs")
+        self.jobs: dict[str, Job] = {}
+        self.lock = threading.Lock()
+
+    def running(self) -> Job | None:
+        return next((j for j in self.jobs.values() if j.status == "running"), None)
+
+    def start(self, args: list[str]) -> Job:
+        with self.lock:
+            if self.running():
+                raise UIError("いま生成中です。終わるか「止める」を押してから、もう一度押してください。")
+            argv = [self.python, "-m", "illustgen"]
+            if self.config:
+                argv += ["--config", self.config]
+            job = Job(argv + args, self.root)
+            self.jobs[job.id] = job
+            return job
+
+    def recent(self, cid: str, limit: int = 8) -> list[dict]:
+        if not SAFE_NAME.match(cid or ""):
+            return []
+        base = self.out_root / cid
+        if not base.is_dir():
+            return []
+        out = []
+        for d in sorted((p for p in base.iterdir() if p.is_dir()), reverse=True)[:limit]:
+            imgs = sorted(p for p in d.iterdir() if p.suffix.lower() in IMAGE_EXTS)
+            out.append({"folder": d.relative_to(self.out_root).as_posix(),
+                        "images": [p.relative_to(self.out_root).as_posix() for p in imgs]})
+        return out
+
+    def out_file(self, rel: str) -> Path | None:
+        p = (self.out_root / unquote(rel)).resolve()
+        try:
+            p.relative_to(self.out_root.resolve())
+        except ValueError:
+            return None
+        return p if p.is_file() and p.suffix.lower() in IMAGE_EXTS | {".txt"} else None
+
+
+def make_handler(app: App, allowed_hosts: set[str] | None):
+    class Handler(BaseHTTPRequestHandler):
+        server_version = "illustgen-ui"
+
+        def log_message(self, fmt, *a):  # 標準出力をうるさくしない
+            pass
+
+        def _host_ok(self) -> bool:
+            if allowed_hosts is None:
+                return True
+            host = (self.headers.get("Host") or "").rsplit(":", 1)[0].strip("[]").lower()
+            return host in allowed_hosts
+
+        def _send(self, code: int, body: bytes, ctype: str):
+            self.send_response(code)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.end_headers()
+            self.wfile.write(body)
+
+        def _json(self, obj, code: int = 200):
+            self._send(code, json.dumps(obj, ensure_ascii=False).encode("utf-8"), "application/json; charset=utf-8")
+
+        def _error(self, msg: str, code: int = 400):
+            self._json({"error": msg}, code)
+
+        def do_GET(self):
+            if not self._host_ok():
+                return self._error("このアドレスからは開けません。", 403)
+            url = urlparse(self.path)
+            path = url.path
+            if path in ("/", "/index.html"):
+                return self._send(200, (UI_DIR / "index.html").read_bytes(), "text/html; charset=utf-8")
+            if path == "/api/meta":
+                return self._json({"characters": list_characters(app.root), "styles": list_styles(app.root),
+                                   "loras": list_loras(app.root.parent / "ComfyUI" / "models" / "loras")})
+            if path == "/api/tags":
+                return self._json(load_tags())
+            if path == "/api/recent":
+                cid = parse_qs(url.query).get("char", [""])[0]
+                return self._json({"runs": app.recent(cid)})
+            m = re.fullmatch(r"/api/job/([0-9a-f]+)", path)
+            if m:
+                job = app.jobs.get(m.group(1))
+                return self._json(job.info(app.out_root)) if job else self._error("ジョブが見つかりません。", 404)
+            if path.startswith("/out/"):
+                f = app.out_file(path[len("/out/"):])
+                if not f:
+                    return self._error("ファイルが見つかりません。", 404)
+                ctype = mimetypes.guess_type(f.name)[0] or "application/octet-stream"
+                if ctype.startswith("text/"):
+                    ctype += "; charset=utf-8"
+                return self._send(200, f.read_bytes(), ctype)
+            return self._error("ページが見つかりません。", 404)
+
+        def do_POST(self):
+            if not self._host_ok():
+                return self._error("このアドレスからは開けません。", 403)
+            # 別のサイトからのなりすまし送信を防ぐため、JSON だけを受け付ける
+            if not (self.headers.get("Content-Type") or "").startswith("application/json"):
+                return self._error("JSON で送ってください。", 415)
+            try:
+                n = int(self.headers.get("Content-Length") or 0)
+                state = json.loads(self.rfile.read(min(n, 1_000_000)) or b"{}")
+            except (ValueError, json.JSONDecodeError):
+                return self._error("送られた内容を読めません。")
+            path = urlparse(self.path).path
+            m = re.fullmatch(r"/api/job/([0-9a-f]+)/stop", path)
+            if m:
+                job = app.jobs.get(m.group(1))
+                if job:
+                    job.stop()
+                return self._json({"ok": True})
+            if path not in ("/api/command", "/api/generate"):
+                return self._error("ページが見つかりません。", 404)
+            try:
+                args = build_args(state, app.root)
+            except UIError as e:
+                return self._error(str(e))
+            except safety.SafetyError as e:
+                return self._error(f"[安全チェック] {e}")
+            if path == "/api/command":
+                return self._json({"command": command_text(args), "weighted": weighted_count(state)})
+            try:
+                job = app.start(args)
+            except UIError as e:
+                return self._error(str(e), 409)
+            return self._json({"id": job.id, "command": command_text(args)})
+
+    return Handler
+
+
+def output_root(config: str | None) -> Path:
+    try:
+        cfg = yaml.safe_load(Path(config).read_text(encoding="utf-8")) if config else {}
+    except OSError:
+        cfg = {}
+    return ROOT / ((cfg or {}).get("output_dir") or "outputs")
+
+
+def serve(host: str = "127.0.0.1", port: int = 8189, config: str | None = None) -> None:
+    app = App(config=config, out_dir=output_root(config))
+    allowed = None if host in ("0.0.0.0", "::") else {host.lower(), "localhost", "127.0.0.1", "::1"}
+    httpd = ThreadingHTTPServer((host, port), make_handler(app, allowed))
+    shown = "localhost" if host in ("127.0.0.1", "localhost") else host
+    print(f"画面を開く: http://{shown}:{port}\n止めるときは Ctrl + C")
+    try:
+        httpd.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        job = app.running()
+        if job:
+            job.stop()
+        httpd.server_close()

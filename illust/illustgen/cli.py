@@ -425,6 +425,11 @@ lora:
 """)
 
 
+def cmd_ui(args, cfg) -> None:
+    from . import ui
+    ui.serve(args.host, args.port, config=args.config)
+
+
 def main(argv=None) -> None:
     ap = argparse.ArgumentParser(prog="illustgen", description="キャラクターデザインから成人キャラのイラストを生成")
     ap.add_argument("--config", default=str(ROOT / "config.yaml"))
@@ -497,6 +502,12 @@ def main(argv=None) -> None:
     p.add_argument("--checkpoint")
     p.set_defaults(func=cmd_duo)
 
+    p = sub.add_parser("ui", help="画面でプロンプトを組み立てて生成する（ブラウザで開く）")
+    p.add_argument("--host", default="127.0.0.1",
+                   help="待ち受けるアドレス。スマホから使うときは Tailscale の番号（--host $(tailscale ip -4)）")
+    p.add_argument("--port", type=int, default=8189)
+    p.set_defaults(func=cmd_ui)
+
     p = sub.add_parser("lora-prep", help="LoRA 学習データを準備する（train/ の画像に自動でタグ付け）")
     g = p.add_mutually_exclusive_group(required=True)
     g.add_argument("-c", "--character", help="キャラクター LoRA: characters/<名前>")
@@ -520,7 +531,7 @@ def main(argv=None) -> None:
     p.set_defaults(func=cmd_lora_train)
 
     args = ap.parse_args(argv)
-    cfg = load_config(args.config) if args.cmd not in ("check", "lora-prep") or Path(args.config).exists() else {}
+    cfg = load_config(args.config) if args.cmd not in ("check", "lora-prep", "ui") or Path(args.config).exists() else {}
     try:
         args.func(args, cfg)
     except safety.SafetyError as e:
