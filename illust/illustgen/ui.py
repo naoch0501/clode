@@ -284,6 +284,7 @@ class Job:
         self.returncode = None
         self.step = 0
         self.failed = 0
+        self.total = sum(self._count(argv) for _, argv in runs)   # 全部で描く枚数
         self.started = time.time()
         self.cwd = cwd
         self.proc = None
@@ -291,6 +292,16 @@ class Job:
         self.env = {**os.environ, "PYTHONUNBUFFERED": "1", "PYTHONIOENCODING": "utf-8",
                     "PYTHONPATH": os.pathsep.join(p for p in (str(ROOT), os.environ.get("PYTHONPATH", "")) if p)}
         threading.Thread(target=self._run_all, daemon=True).start()
+
+    @staticmethod
+    def _count(argv: list[str]) -> int:
+        for flag in ("-n", "--count"):
+            if flag in argv[:-1]:
+                try:
+                    return max(1, int(argv[argv.index(flag) + 1]))
+                except ValueError:
+                    pass
+        return 1
 
     def _log(self, line: str):
         self.lines.append(line)
@@ -347,8 +358,13 @@ class Job:
             if line.startswith("===="):
                 break
         folders = [r for r in map(rel, self.folders) if r]
+        done = len(self.images)
+        elapsed = time.time() - self.started
+        eta = round(elapsed / done * (self.total - done)) if done and self.status == "running" else None
         return {"id": self.id, "status": self.status, "returncode": self.returncode, "progress": progress,
                 "step": self.step, "steps": len(self.runs), "current": self.current, "failed": self.failed,
+                "done": done, "total": self.total, "remaining": max(0, self.total - done),
+                "elapsed": round(elapsed), "eta": eta,
                 "log": self.lines[-40:], "images": [r for r in map(rel, self.images) if r],
                 "folder": folders[-1] if folders else "", "folders": folders}
 
@@ -364,6 +380,9 @@ class App:
         self.presets_path = root / "my_presets.yaml"
         self.jobs: dict[str, Job] = {}
         self.lock = threading.Lock()
+
+    def latest(self) -> Job | None:
+        return max(self.jobs.values(), key=lambda j: j.started, default=None)
 
     def running(self) -> Job | None:
         return next((j for j in self.jobs.values() if j.status == "running"), None)
@@ -444,6 +463,9 @@ def make_handler(app: App, allowed_hosts: set[str] | None):
             if path == "/api/recent":
                 cid = parse_qs(url.query).get("char", [""])[0]
                 return self._json({"runs": app.recent(cid)})
+            if path == "/api/job/current":   # 画面を開き直したとき・別の機器から開いたとき用
+                job = app.latest()
+                return self._json(job.info(app.out_root) if job else {})
             m = re.fullmatch(r"/api/job/([0-9a-f]+)", path)
             if m:
                 job = app.jobs.get(m.group(1))

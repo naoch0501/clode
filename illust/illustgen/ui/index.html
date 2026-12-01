@@ -618,11 +618,30 @@ async function poll() {
     $("#log").textContent = j.log.join("\n"); $("#log").scrollTop = 1e9;
     showImages(j.images, $("#grid"));
     const who = j.steps > 1 ? `${j.step}/${j.steps} 回目 ${j.current} ` : "";
-    const label = { running: `生成中… ${who}${j.progress}`, done: `できました(${j.images.length} 枚)${j.folder ? " → outputs/" + j.folder : ""}`, error: j.steps > 1 ? `終わりました。${j.failed} 回が途中で止まりました。ログを見てください(できた画像 ${j.images.length} 枚)。` : "止まりました。下のログを見てください。", stopped: "止めました。" }[j.status];
+    const left = j.total ? `\nあと ${j.remaining} 枚(${j.done}/${j.total} 枚できた)${j.eta != null ? "・残り約 " + fmtTime(j.eta) : ""}` : "";
+    const label = { running: `生成中… ${who}${j.progress}${left}`, done: `できました(${j.images.length} 枚)${j.folder ? " → outputs/" + j.folder : ""}`, error: j.steps > 1 ? `終わりました。${j.failed} 回が途中で止まりました。ログを見てください(できた画像 ${j.images.length} 枚)。` : "止まりました。下のログを見てください。", stopped: "止めました。" }[j.status];
     $("#status").textContent = label;
+    $("#status").style.whiteSpace = "pre-line";
+    setTitle(j.status === "running" ? `(${j.done}/${j.total}) ` : "");
     if (j.status === "running") { pollTimer = setTimeout(poll, 1500); return; }
   } catch (e) { $("#status").textContent = e.message; }
   $("#generate").disabled = false; $("#stop").hidden = true; jobId = null; loadRecent();
+}
+function fmtTime(sec) {
+  if (sec < 60) return `${sec} 秒`;
+  const m = Math.round(sec / 60);
+  return m < 60 ? `${m} 分` : `${Math.floor(m / 60)} 時間 ${m % 60} 分`;
+}
+function setTitle(prefix) { document.title = prefix + "プロンプト組み立て"; }
+async function attachRunning() {
+  // ほかの機器や、前に開いていた画面で始めた生成があれば、その様子を表示する
+  try {
+    const j = await api("/api/job/current");
+    if (j.id && j.status === "running") {
+      jobId = j.id; $("#generate").disabled = true; $("#stop").hidden = false; $("#log").hidden = false;
+      poll();
+    }
+  } catch {}
 }
 async function stopJob() { if (jobId) await api(`/api/job/${jobId}/stop`, {}).catch(() => {}); }
 async function loadRecent() {
@@ -658,7 +677,8 @@ async function init() {
   const last = store.get("illustgen-ui:last");
   if (last && META.characters.some(c => c.id === last)) sel.value = last;
   loadLocal(sel.value);
-  renderTabs(); renderPalette(); renderPresets(); changed(); loadRecent();
+  renderTabs(); renderPalette(); renderPresets(); changed(); loadRecent(); attachRunning();
+  document.addEventListener("visibilitychange", () => { if (!document.hidden && !jobId) attachRunning(); });
 
   sel.onchange = () => { S.scene = []; S.outfit = []; S.negative = []; S.outfitMode = "default"; $("#name").value = ""; loadLocal(sel.value); changed(); loadRecent(); };
   for (const id of ["hairstyle", "lora", "style", "loraStrength", "styleStrength", "cfg", "count", "seed", "name", "r18", "repeat", "avoidOutfit"]) $("#" + id).addEventListener("input", changed);

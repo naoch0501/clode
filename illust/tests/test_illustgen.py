@@ -687,6 +687,10 @@ def test_ui_job_runs_in_order(tmp_path):
     info = job.info(tmp_path)
     assert info["status"] == "error" and info["failed"] == 1 and info["steps"] == 3
     assert info["images"] == ["a.png", "c.png"]                   # 途中で 1 つ失敗しても最後まで続ける
+    assert info["total"] == 3 and info["done"] == 2 and info["remaining"] == 1
+    assert ui.Job._count(["x", "-n", "16", "-s", "a"]) == 16
+    app.jobs[job.id] = job
+    assert app.latest() is job
 
 
 def test_ui_my_presets(tmp_path):
