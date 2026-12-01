@@ -1,6 +1,7 @@
 import io
 import re
 import json
+import sys
 import threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
@@ -535,7 +536,7 @@ def test_ui_build_args(tmp_path):
     assert args[:3] == ["generate", "-c", "characters/suu"]
     pairs = dict(zip(args, args[1:]))
     assert pairs["-s"] == "(standing split:1.2), smile"
-    assert pairs["--negative"] == "(2boys:1.3)"
+    assert pairs["--negative"] == "(2boys:1.3), succubus"   # 全裸のときは普段の服をネガティブに入れる
     assert pairs["--style"] == "styles/fav" and pairs["--style-strength"] == "0.9"
     assert pairs["--lora"] == "suu_oc:0.7" and pairs["--cfg"] == "3.5" and pairs["--seed"] == "12"
     assert pairs["--hairstyle"] == "ponytail" and pairs["-n"] == "8" and pairs["--name"] == "チア"
@@ -543,7 +544,7 @@ def test_ui_build_args(tmp_path):
     cmd = ui.command_text(args)
     assert cmd.startswith("python -m illustgen generate") and "'(standing split:1.2), smile'" in cmd
 
-    custom = ui.build_args({"character": "suu", "scene": "sitting", "outfit_mode": "custom",
+    custom = ui.build_args({"character": "suu", "scene": "sitting", "outfit_mode": "custom", "avoid_own_outfit": False,
                             "outfit": [{"tag": "white bikini"}], "style": "none"}, root)
     assert dict(zip(custom, custom[1:]))["--outfit"] == "white bikini" and "--no-style" in custom
     with pytest.raises(ui.UIError):
@@ -642,8 +643,7 @@ def test_ui_generate_job(tmp_path):
         job = app.start(ui.build_args({"character": "suu", "scene": "sitting", "seed": 7, "count": 2}, root))
         with pytest.raises(ui.UIError):
             app.start(ui.build_args({"character": "suu", "scene": "sitting"}, root))
-        job.proc.wait(timeout=60)
-        for _ in range(50):
+        for _ in range(600):
             if job.status != "running":
                 break
             __import__("time").sleep(0.1)
@@ -653,3 +653,37 @@ def test_ui_generate_job(tmp_path):
     assert info["status"] == "done", info["log"]
     assert [Path(i).name for i in info["images"]] == ["7_0.png", "8_0.png"]
     assert info["folder"].startswith("suu/")
+
+
+def test_ui_runs_for_several_characters(tmp_path):
+    from illustgen import ui
+    root = ui_root(tmp_path)
+    write_char(root / "characters/beni", reference_images=[], outfit="black bikini, (black bikini top:1.1)")
+    runs = ui.build_runs({
+        "character": "suu", "also": ["beni", "suu"], "repeat": 2, "seed": 5, "outfit_mode": "nude",
+        "scene": "sitting", "lora": "suu_oc", "lora_strength": 0.7, "hairstyle": "ponytail",
+    }, root)
+    assert [c for c, _ in runs] == ["suu", "beni", "suu", "beni"]
+    main, other, again, _ = (dict(zip(a, a[1:])) for _, a in runs)
+    assert main["--lora"] == "suu_oc:0.7" and main["--hairstyle"] == "ponytail" and main["--seed"] == "5"
+    assert "--lora" not in other and "--hairstyle" not in other   # ほかのキャラはそのキャラの標準
+    assert other["--negative"] == "black bikini, black bikini top"
+    assert "--seed" not in again                                  # 2回目は別の絵にする
+    with pytest.raises(ui.UIError):
+        ui.build_runs({"character": "suu", "also": ["nobody"], "scene": "sitting"}, root)
+
+
+def test_ui_job_runs_in_order(tmp_path):
+    from illustgen import ui
+    app = ui.App(root=tmp_path, out_dir=tmp_path)
+    app.python = sys.executable
+    job = ui.Job([("a", [sys.executable, "-c", "print('[1/1] x'); print('保存: ' + %r)" % str(tmp_path / "a.png")]),
+                  ("b", [sys.executable, "-c", "import sys; sys.exit(3)"]),
+                  ("c", [sys.executable, "-c", "print('保存: ' + %r)" % str(tmp_path / "c.png")])], tmp_path)
+    for _ in range(300):
+        if job.status != "running":
+            break
+        __import__("time").sleep(0.05)
+    info = job.info(tmp_path)
+    assert info["status"] == "error" and info["failed"] == 1 and info["steps"] == 3
+    assert info["images"] == ["a.png", "c.png"]                   # 途中で 1 つ失敗しても最後まで続ける

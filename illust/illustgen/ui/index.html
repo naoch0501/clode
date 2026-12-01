@@ -87,6 +87,11 @@ section.panel h2 { font-size: 14px; margin: 0 0 8px; color: var(--sub); font-wei
 .range .reset { font-size: 12px; padding: 2px 6px; }
 .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .check { display: flex; align-items: center; gap: 6px; font-size: 14px; }
+.also { display: flex; flex-wrap: wrap; gap: 6px; }
+.also label { display: inline-flex; align-items: center; gap: 4px; border: 1px solid var(--line); border-radius: 999px; padding: 3px 10px; font-size: 13px; cursor: pointer; background: var(--bg); }
+.also label:has(input:checked) { border-color: var(--accent); color: var(--accent); font-weight: 600; }
+.also input { accent-color: var(--accent); }
+.runs-note { font-size: 12px; color: var(--sub); margin-top: 4px; }
 .cmd { font: 12px/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 8px; white-space: pre-wrap; word-break: break-all; max-height: 180px; overflow: auto; }
 .actions { display: flex; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
 .btn.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 700; padding: 9px 18px; }
@@ -167,6 +172,13 @@ section.panel h2 { font-size: 14px; margin: 0 0 8px; color: var(--sub); font-wei
     </div>
     <div class="field"><label for="name">保存フォルダの名前(日本語OK)</label><input type="text" id="name" placeholder="例: チアI字バランス"></div>
     <label class="check"><input type="checkbox" id="r18" checked> R18</label>
+    <h2 style="margin-top:14px">続けて描く</h2>
+    <div class="field"><label>同じ設定で、ほかのキャラも続けて描く(LoRA・髪型はそれぞれのキャラの標準)</label><div class="also" id="also"></div></div>
+    <div class="row2">
+      <div class="field"><label for="repeat">繰り返す回数</label><input type="number" id="repeat" min="1" max="50" value="1"></div>
+      <div class="field"><label>&nbsp;</label><label class="check"><input type="checkbox" id="avoidOutfit" checked> 普段の服を混ぜない</label></div>
+    </div>
+    <div class="runs-note" id="runsNote"></div>
     <h2 style="margin-top:14px">コマンド</h2>
     <div class="cmd" id="cmd">…</div>
     <div class="err" id="err"></div>
@@ -392,6 +404,10 @@ function fillSelects() {
   const ch = currentChar(), d = charDefaults(ch);
   const hs = $("#hairstyle"); hs.innerHTML = `<option value="">いつもの髪型</option>` + (ch && ch.hairstyles || []).map(h => `<option>${h}</option>`).join("");
   const lo = $("#lora"); lo.innerHTML = `<option value="">キャラの標準(${d.lora || "なし"})</option>` + META.loras.map(n => `<option>${n}</option>`).join("");
+  const keep = new Set($$("#also input:checked").map(i => i.value));
+  $("#also").innerHTML = META.characters.filter(c => c.id !== $("#character").value && !c.error)
+    .map(c => `<label><input type="checkbox" value="${c.id}"${keep.has(c.id) ? " checked" : ""}>${c.id}</label>`).join("") || `<span style="color:var(--sub);font-size:13px">ほかのキャラがいません</span>`;
+  for (const i of $$("#also input")) i.addEventListener("change", changed);
   const sty = $("#style"); sty.innerHTML = `<option value="">キャラの標準(${d.style || "なし"})</option>` + META.styles.map(s => `<option value="${s.id}">${s.id}</option>`).join("") + `<option value="none">画風なし</option>`;
 }
 function setRange(id, v) { $("#" + id).value = v; }
@@ -420,13 +436,16 @@ function buildState() {
     style_strength: styleSel === "none" ? null : (styleSel || Math.abs(ss - d.styleStrength) > 1e-6 ? ss : null),
     cfg: Math.abs(cfg - d.cfg) > 1e-6 ? cfg : null,
     count: $("#count").value, seed: $("#seed").value, name: $("#name").value,
+    also: $$("#also input:checked").map(i => i.value), repeat: $("#repeat").value,
+    avoid_own_outfit: $("#avoidOutfit").checked,
   };
 }
 function saveLocal() {
   const id = $("#character").value; if (!id) return;
   store.set("illustgen-ui:" + id, { S, hair: $("#hairstyle").value, lora: $("#lora").value, style: $("#style").value,
     ls: $("#loraStrength").value, ss: $("#styleStrength").value, cfg: $("#cfg").value,
-    count: $("#count").value, name: $("#name").value, r18: $("#r18").checked });
+    count: $("#count").value, name: $("#name").value, r18: $("#r18").checked,
+    also: $$("#also input:checked").map(i => i.value), repeat: $("#repeat").value, avoid: $("#avoidOutfit").checked });
   store.set("illustgen-ui:last", id);
 }
 function loadLocal(id) {
@@ -437,11 +456,14 @@ function loadLocal(id) {
     for (const [k, sel] of [["hair", "#hairstyle"], ["lora", "#lora"], ["style", "#style"], ["ls", "#loraStrength"], ["ss", "#styleStrength"], ["cfg", "#cfg"], ["count", "#count"], ["name", "#name"]])
       if (v[k] != null) $(sel).value = v[k];
     if (v.r18 != null) $("#r18").checked = v.r18;
+    if (v.repeat != null) $("#repeat").value = v.repeat;
+    if (v.avoid != null) $("#avoidOutfit").checked = v.avoid;
+    for (const i of $$("#also input")) i.checked = (v.also || []).includes(i.value);
   }
 }
 
 // --- コマンドと生成 -------------------------------------------------------
-let cmdTimer = null, lastCommand = "";
+let cmdTimer = null, lastCommand = "", lastCommands = [];
 function changed() { renderZones(); outputs(); saveLocal(); clearTimeout(cmdTimer); cmdTimer = setTimeout(refreshCommand, 200); }
 async function refreshCommand() {
   const n = [...S.scene, ...S.outfit, ...S.negative].filter(c => Math.abs(c.w - 1) > 1e-6).length;
@@ -449,12 +471,18 @@ async function refreshCommand() {
   warn.hidden = n <= 6;
   warn.textContent = `強さを付けたタグが ${n} 個あります。多いと色が崩れやすいので、6 個くらいまでがおすすめです。`;
   if (!S.scene.length) { $("#cmd").textContent = "シーンの欄にタグを入れると、ここにコマンドが出ます。"; $("#err").textContent = ""; lastCommand = ""; return; }
-  try { const j = await api("/api/command", buildState()); lastCommand = j.command; $("#cmd").textContent = j.command; $("#err").textContent = ""; }
-  catch (e) { lastCommand = ""; $("#cmd").textContent = "…"; $("#err").textContent = e.message; }
+  try {
+    const j = await api("/api/command", buildState());
+    lastCommand = j.command; lastCommands = j.commands || [j.command];
+    $("#cmd").textContent = j.command; $("#err").textContent = "";
+    const per = +$("#count").value || 1;
+    $("#runsNote").textContent = j.runs > 1 ? `全部で ${j.runs} 回(${j.runs * per} 枚)続けて描きます。コピーすると ${j.runs} 回分のコマンドが入ります。` : "";
+  }
+  catch (e) { lastCommand = ""; lastCommands = []; $("#cmd").textContent = "…"; $("#err").textContent = e.message; $("#runsNote").textContent = ""; }
 }
 async function copyCommand() {
   if (!lastCommand) return toast("コピーするコマンドがありません");
-  const text = "cd ~/clode/illust && source .venv/bin/activate\n" + lastCommand;
+  const text = "cd ~/clode/illust && source .venv/bin/activate\n" + lastCommands.join("\n");
   try { await navigator.clipboard.writeText(text); toast("コピーしました"); }
   catch {
     const ta = document.createElement("textarea"); ta.value = text; document.body.appendChild(ta); ta.select();
@@ -463,9 +491,11 @@ async function copyCommand() {
   }
 }
 function showImages(list, container) {
-  container.innerHTML = "";
-  for (const rel of list) {
-    const f = document.createElement("figure");
+  // すでに並んでいる画像はそのままにして、新しい分だけ足す(枚数が多いときのちらつき防止)
+  const shown = container.children.length;
+  if (list.length < shown || (shown && container.children[0].dataset.rel !== list[0])) container.innerHTML = "";
+  for (const rel of list.slice(container.children.length)) {
+    const f = document.createElement("figure"); f.dataset.rel = rel;
     const seed = (rel.split("/").pop().match(/^(\d+)_/) || [])[1] || "";
     f.innerHTML = `<img loading="lazy" alt=""><figcaption></figcaption>`;
     f.querySelector("img").src = "/out/" + rel.split("/").map(encodeURIComponent).join("/");
@@ -478,7 +508,7 @@ async function generate() {
   try {
     const j = await api("/api/generate", buildState());
     jobId = j.id; $("#generate").disabled = true; $("#stop").hidden = false;
-    $("#status").textContent = "生成を始めました…"; $("#log").hidden = false; $("#log").textContent = ""; $("#grid").innerHTML = "";
+    $("#status").textContent = j.runs > 1 ? `生成を始めました(全部で ${j.runs} 回)…` : "生成を始めました…"; $("#log").hidden = false; $("#log").textContent = ""; $("#grid").innerHTML = "";
     $("#results").scrollIntoView({ behavior: "smooth", block: "start" });
     poll();
   } catch (e) { $("#err").textContent = e.message; toast("生成できませんでした"); }
@@ -490,7 +520,8 @@ async function poll() {
     const j = await api("/api/job/" + jobId);
     $("#log").textContent = j.log.join("\n"); $("#log").scrollTop = 1e9;
     showImages(j.images, $("#grid"));
-    const label = { running: `生成中… ${j.progress}`, done: `できました(${j.images.length} 枚)${j.folder ? " → outputs/" + j.folder : ""}`, error: "止まりました。下のログを見てください。", stopped: "止めました。" }[j.status];
+    const who = j.steps > 1 ? `${j.step}/${j.steps} 回目 ${j.current} ` : "";
+    const label = { running: `生成中… ${who}${j.progress}`, done: `できました(${j.images.length} 枚)${j.folder ? " → outputs/" + j.folder : ""}`, error: j.steps > 1 ? `終わりました。${j.failed} 回が途中で止まりました。ログを見てください(できた画像 ${j.images.length} 枚)。` : "止まりました。下のログを見てください。", stopped: "止めました。" }[j.status];
     $("#status").textContent = label;
     if (j.status === "running") { pollTimer = setTimeout(poll, 1500); return; }
   } catch (e) { $("#status").textContent = e.message; }
@@ -531,7 +562,7 @@ async function init() {
   renderTabs(); renderPalette(); renderPresets(); changed(); loadRecent();
 
   sel.onchange = () => { S.scene = []; S.outfit = []; S.negative = []; S.outfitMode = "default"; $("#name").value = ""; loadLocal(sel.value); changed(); loadRecent(); };
-  for (const id of ["hairstyle", "lora", "style", "loraStrength", "styleStrength", "cfg", "count", "seed", "name", "r18"]) $("#" + id).addEventListener("input", changed);
+  for (const id of ["hairstyle", "lora", "style", "loraStrength", "styleStrength", "cfg", "count", "seed", "name", "r18", "repeat", "avoidOutfit"]) $("#" + id).addEventListener("input", changed);
   $("#search").addEventListener("input", renderPalette);
   for (const b of $$("#outfitMode button")) b.onclick = () => { S.outfitMode = b.dataset.mode; changed(); };
   for (const b of $$(".clear")) b.onclick = ev => { ev.stopPropagation(); S[b.dataset.zone] = []; changed(); };

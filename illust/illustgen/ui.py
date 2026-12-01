@@ -114,10 +114,16 @@ def _num(v, lo, hi, kind=float, label="値"):
     return x
 
 
-def build_args(state: dict, root: Path = ROOT) -> list[str]:
-    """画面の状態から generate の引数を作る（python -m illustgen の後ろに付く部分）。"""
-    chars = {c["id"]: c for c in list_characters(root)}
-    cid = str(state.get("character") or "")
+def _plain(tag: str) -> str:
+    return re.sub(r"[()]|:[0-9.]+", "", tag).strip().lower()
+
+
+def build_args(state: dict, root: Path = ROOT, cid: str | None = None, main: bool = True,
+               use_seed: bool = True, chars: dict | None = None) -> list[str]:
+    """画面の状態から generate の引数を作る（python -m illustgen の後ろに付く部分）。
+    main=False（続けて描くほかのキャラ）のときは、そのキャラ専用の LoRA・髪型の指定は使わない。"""
+    chars = chars if chars is not None else {c["id"]: c for c in list_characters(root)}
+    cid = cid or str(state.get("character") or "")
     if cid not in chars:
         raise UIError("キャラを選んでください。")
     char = chars[cid]
@@ -144,7 +150,7 @@ def build_args(state: dict, root: Path = ROOT) -> list[str]:
             safety.check_prompt(outfit, "服装")
             args += ["--outfit", outfit]
 
-    hair = state.get("hairstyle") or ""
+    hair = (state.get("hairstyle") or "") if main else ""
     if hair:
         if hair not in char.get("hairstyles", []):
             raise UIError(f"髪型 '{hair}' は {cid} の hairstyles にありません。")
@@ -161,7 +167,7 @@ def build_args(state: dict, root: Path = ROOT) -> list[str]:
     if ss is not None and style != "none":
         args += ["--style-strength", f"{ss:g}"]
 
-    lname = state.get("lora")
+    lname = state.get("lora") if main else None
     if lname:
         if not SAFE_NAME.match(str(lname)):
             raise UIError(f"LoRA の名前に使えない文字があります: {lname}")
@@ -172,17 +178,43 @@ def build_args(state: dict, root: Path = ROOT) -> list[str]:
     if cfg is not None:
         args += ["--cfg", f"{cfg:g}"]
     seed = _num(state.get("seed"), 0, 2**32 - 1, int, "シード")
-    if seed is not None:
+    if seed is not None and use_seed:
         args += ["--seed", str(seed)]
 
     args += ["-s", scene]
     negative = join_tags(state.get("negative"))
+    if state.get("avoid_own_outfit", True) and mode in ("nude", "custom") and char.get("outfit"):
+        # 服を替えたときは、そのキャラの普段の服が混ざらないようにネガティブに入れる
+        keep = {_plain(t) for t in join_tags(state.get("outfit")).split(",")} if mode == "custom" else set()
+        have = {_plain(t) for t in negative.split(",")}
+        own = [_plain(t) for t in str(char["outfit"]).split(",")]
+        own = [t for t in own if t and t not in keep and t not in have]
+        if own:
+            negative = ", ".join(p for p in (negative, ", ".join(dict.fromkeys(own))) if p)
     if negative:
         args += ["--negative", negative]
     name = str(state.get("name") or "").strip()
     if name:
         args += ["--name", name]
     return args
+
+
+def build_runs(state: dict, root: Path = ROOT) -> list[tuple[str, list[str]]]:
+    """メインのキャラ＋「続けて描く」キャラを、繰り返し回数ぶん並べる。"""
+    chars = {c["id"]: c for c in list_characters(root)}
+    main_id = str(state.get("character") or "")
+    order = [main_id] + [c for c in (state.get("also") or []) if c != main_id]
+    order = list(dict.fromkeys(order))
+    for c in order[1:]:
+        if c not in chars:
+            raise UIError(f"続けて描くキャラ '{c}' が characters/ にありません。")
+    repeat = _num(state.get("repeat"), 1, 50, int, "繰り返しの回数") or 1
+    runs = []
+    for r in range(repeat):
+        for i, c in enumerate(order):
+            # 2回目以降はシードを外す（同じシードだと同じ絵になるため）
+            runs.append((c, build_args(state, root, cid=c, main=(i == 0), use_seed=(r == 0), chars=chars)))
+    return runs
 
 
 def command_text(args: list[str]) -> str:
@@ -200,39 +232,65 @@ def weighted_count(state: dict) -> int:
 
 # --- 生成ジョブ ---------------------------------------------------------------------
 class Job:
-    def __init__(self, argv: list[str], cwd: Path):
+    """generate を 1 つ以上、順番に実行する。"""
+
+    def __init__(self, runs: list[tuple[str, list[str]]], cwd: Path):
         self.id = uuid.uuid4().hex[:12]
+        self.runs = runs
         self.lines: list[str] = []
         self.images: list[str] = []
-        self.folder = ""
+        self.folders: list[str] = []
         self.status = "running"
         self.returncode = None
+        self.step = 0
+        self.failed = 0
         self.started = time.time()
-        env = {**os.environ, "PYTHONUNBUFFERED": "1", "PYTHONIOENCODING": "utf-8",
-               "PYTHONPATH": os.pathsep.join(p for p in (str(ROOT), os.environ.get("PYTHONPATH", "")) if p)}
-        self.proc = subprocess.Popen(argv, cwd=cwd, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                                     text=True, encoding="utf-8", errors="replace", bufsize=1)
-        threading.Thread(target=self._read, daemon=True).start()
+        self.cwd = cwd
+        self.proc = None
+        self._stop = threading.Event()
+        self.env = {**os.environ, "PYTHONUNBUFFERED": "1", "PYTHONIOENCODING": "utf-8",
+                    "PYTHONPATH": os.pathsep.join(p for p in (str(ROOT), os.environ.get("PYTHONPATH", "")) if p)}
+        threading.Thread(target=self._run_all, daemon=True).start()
 
-    def _read(self):
-        for line in self.proc.stdout:
-            line = line.rstrip("\n")
-            self.lines.append(line)
-            del self.lines[:-300]
-            m = re.search(r"保存:\s*(.+)$", line)
-            if m:
-                self.images.append(m.group(1).strip())
-            m = re.search(r"フォルダ:\s*(.+)$", line)
-            if m:
-                self.folder = m.group(1).strip()
-        self.returncode = self.proc.wait()
+    def _log(self, line: str):
+        self.lines.append(line)
+        del self.lines[:-300]
+
+    def _run_all(self):
+        for i, (label, argv) in enumerate(self.runs):
+            if self._stop.is_set():
+                break
+            self.step = i + 1
+            if len(self.runs) > 1:
+                self._log(f"==== {i + 1}/{len(self.runs)}: {label} ====")
+            self.proc = subprocess.Popen(argv, cwd=self.cwd, env=self.env, stdout=subprocess.PIPE,
+                                         stderr=subprocess.STDOUT, text=True, encoding="utf-8",
+                                         errors="replace", bufsize=1)
+            for line in self.proc.stdout:
+                line = line.rstrip("\n")
+                self._log(line)
+                m = re.search(r"保存:\s*(.+)$", line)
+                if m:
+                    self.images.append(m.group(1).strip())
+                m = re.search(r"フォルダ:\s*(.+)$", line)
+                if m:
+                    self.folders.append(m.group(1).strip())
+            self.returncode = self.proc.wait()
+            if self.returncode != 0 and not self._stop.is_set():
+                self.failed += 1   # 1 人が失敗しても、次のキャラは続ける
         if self.status == "running":
-            self.status = "done" if self.returncode == 0 else "error"
+            self.status = "done" if self.failed == 0 else "error"
+
+    @property
+    def current(self) -> str:
+        return self.runs[self.step - 1][0] if self.step else ""
 
     def stop(self):
         if self.status == "running":
             self.status = "stopped"
-            self.proc.terminate()
+            self._stop.set()
+            if self.proc and self.proc.poll() is None:
+                self.proc.terminate()
 
     def info(self, out_root: Path) -> dict:
         def rel(p):
@@ -246,9 +304,13 @@ class Job:
             if m:
                 progress = f"{m.group(1)}/{m.group(2)}"
                 break
+            if line.startswith("===="):
+                break
+        folders = [r for r in map(rel, self.folders) if r]
         return {"id": self.id, "status": self.status, "returncode": self.returncode, "progress": progress,
+                "step": self.step, "steps": len(self.runs), "current": self.current, "failed": self.failed,
                 "log": self.lines[-40:], "images": [r for r in map(rel, self.images) if r],
-                "folder": rel(self.folder) if self.folder else ""}
+                "folder": folders[-1] if folders else "", "folders": folders}
 
 
 # --- サーバー -----------------------------------------------------------------------
@@ -265,14 +327,14 @@ class App:
     def running(self) -> Job | None:
         return next((j for j in self.jobs.values() if j.status == "running"), None)
 
-    def start(self, args: list[str]) -> Job:
+    def start(self, runs) -> Job:
         with self.lock:
             if self.running():
                 raise UIError("いま生成中です。終わるか「止める」を押してから、もう一度押してください。")
-            argv = [self.python, "-m", "illustgen"]
-            if self.config:
-                argv += ["--config", self.config]
-            job = Job(argv + args, self.root)
+            if runs and isinstance(runs[0], str):   # 引数 1 組だけ渡されたとき
+                runs = [("", runs)]
+            base = [self.python, "-m", "illustgen"] + (["--config", self.config] if self.config else [])
+            job = Job([(label, base + args) for label, args in runs], self.root)
             self.jobs[job.id] = job
             return job
 
@@ -376,18 +438,20 @@ def make_handler(app: App, allowed_hosts: set[str] | None):
             if path not in ("/api/command", "/api/generate"):
                 return self._error("ページが見つかりません。", 404)
             try:
-                args = build_args(state, app.root)
+                runs = build_runs(state, app.root)
             except UIError as e:
                 return self._error(str(e))
             except safety.SafetyError as e:
                 return self._error(f"[安全チェック] {e}")
+            commands = [command_text(a) for _, a in runs]
             if path == "/api/command":
-                return self._json({"command": command_text(args), "weighted": weighted_count(state)})
+                return self._json({"command": commands[0], "commands": commands, "runs": len(runs),
+                                   "weighted": weighted_count(state)})
             try:
-                job = app.start(args)
+                job = app.start(runs)
             except UIError as e:
                 return self._error(str(e), 409)
-            return self._json({"id": job.id, "command": command_text(args)})
+            return self._json({"id": job.id, "command": commands[0], "runs": len(runs)})
 
     return Handler
 
