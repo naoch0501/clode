@@ -113,6 +113,7 @@ details.paste select { max-width: 100%; min-width: 0; padding: 5px 8px; border: 
 .err { color: var(--neg); font-size: 13px; white-space: pre-wrap; margin-top: 6px; }
 #results, #studio { grid-column: 1 / -1; }
 #trainGrid { grid-template-columns: repeat(auto-fill, minmax(90px, 1fr)); }
+.grouped .grid { grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); }
 #trainGrid figcaption { word-break: break-all; }
 .status { font-size: 14px; margin-bottom: 8px; }
 .log { font: 11.5px/1.4 ui-monospace, Menlo, Consolas, monospace; color: var(--sub); max-height: 120px; overflow: auto; white-space: pre-wrap; background: var(--bg); border-radius: 8px; padding: 6px 8px; }
@@ -228,6 +229,13 @@ details.paste select { max-width: 100%; min-width: 0; padding: 5px 8px; border: 
       <div class="field"><label>&nbsp;</label><label class="check"><input type="checkbox" id="avoidOutfit" checked> 普段の服を混ぜない</label></div>
     </div>
     <div class="runs-note" id="runsNote"></div>
+    <h2 style="margin-top:14px">比べる(エポック・LoRA の強さ)</h2>
+    <label class="check"><input type="checkbox" id="cmpOn"> 比べて描く(同じシードで、選んだ LoRA × 強さを 1 組ずつ)</label>
+    <div id="cmpBox" hidden>
+      <div class="field"><label>比べる LoRA(途中経過と完成版)</label><div class="also" id="cmpLoras"></div></div>
+      <div class="field"><label for="cmpStrengths">強さ(カンマ区切り)</label><input type="text" id="cmpStrengths" value="0.8" placeholder="例: 0.7, 0.8, 0.9"></div>
+      <div class="runs-note">枚数は 1 組あたりの枚数です(4 くらいがおすすめ)。シードが空なら、全部の組み合わせで同じシードを自動で決めます。「続けて描く」と「繰り返す回数」は使いません。</div>
+    </div>
     <h2 style="margin-top:14px">コマンド</h2>
     <div class="cmd" id="cmd">…</div>
     <div class="err" id="err"></div>
@@ -621,6 +629,12 @@ function fillSelects() {
   $("#also").innerHTML = META.characters.filter(c => c.id !== $("#character").value && !c.error)
     .map(c => `<label><input type="checkbox" value="${c.id}"${keep.has(c.id) ? " checked" : ""}>${c.id}</label>`).join("") || `<span style="color:var(--sub);font-size:13px">ほかのキャラがいません</span>`;
   for (const i of $$("#also input")) i.addEventListener("change", changed);
+  const prefix = (charLora(ch) ? stem(charLora(ch).name).split("-")[0] : ($("#character").value + "_oc"));
+  const mine = META.loras.filter(n => n === prefix || n.startsWith(prefix + "-") || n.startsWith(prefix + "_"));
+  const keepC = new Set($$("#cmpLoras input:checked").map(i => i.value));
+  $("#cmpLoras").innerHTML = mine.map(n => `<label><input type="checkbox" value="${n}"${keepC.has(n) || (!keepC.size && n === prefix) ? " checked" : ""}>${n.replace(prefix + "-", "")}</label>`).join("")
+    || `<span style="color:var(--sub);font-size:13px">${prefix} の LoRA が見つかりません</span>`;
+  for (const i of $$("#cmpLoras input")) i.addEventListener("change", changed);
   const sty = $("#style"); sty.innerHTML = `<option value="">キャラの標準(${d.style || "なし"})</option>` + META.styles.map(s => `<option value="${s.id}">${s.id}</option>`).join("") + `<option value="none">画風なし</option>`;
 }
 function setRange(id, v) { $("#" + id).value = v; }
@@ -651,6 +665,7 @@ function buildState() {
     count: $("#count").value, seed: $("#seed").value, name: $("#name").value, hires: $("#hires").value || null, size: $("#size").value || null,
     also: $$("#also input:checked").map(i => i.value), repeat: $("#repeat").value,
     avoid_own_outfit: $("#avoidOutfit").checked,
+    compare: $("#cmpOn").checked ? { loras: $$("#cmpLoras input:checked").map(i => i.value), strengths: $("#cmpStrengths").value } : null,
   };
 }
 function saveLocal() {
@@ -706,6 +721,19 @@ async function copyCommand() {
     ta.remove();
   }
 }
+function showGroups(groups, container) {
+  // 比較や続けて描いたときは、組み合わせごとに見出しを付けて並べる
+  if (!container.classList.contains("grouped")) { container.innerHTML = ""; container.classList.add("grouped"); }
+  groups.forEach((g, i) => {
+    let box = container.querySelector(`[data-group="${i}"]`);
+    if (!box) {
+      box = document.createElement("div"); box.dataset.group = i; box.style.gridColumn = "1 / -1";
+      box.innerHTML = `<h3 style="font-size:13px;margin:10px 0 4px;color:var(--sub)"></h3><div class="grid" style="margin-top:0"></div>`;
+      box.querySelector("h3").textContent = g.label; container.appendChild(box);
+    }
+    showImages(g.images, box.querySelector(".grid"));
+  });
+}
 function showImages(list, container) {
   // すでに並んでいる画像はそのままにして、新しい分だけ足す(枚数が多いときのちらつき防止)
   const shown = container.children.length;
@@ -724,7 +752,7 @@ async function generate() {
   try {
     const j = await api("/api/generate", buildState());
     jobId = j.id; $("#generate").disabled = true; $("#stop").hidden = false;
-    $("#status").textContent = j.runs > 1 ? `生成を始めました(全部で ${j.runs} 回)…` : "生成を始めました…"; $("#log").hidden = false; $("#log").textContent = ""; $("#grid").innerHTML = "";
+    $("#status").textContent = j.runs > 1 ? `生成を始めました(全部で ${j.runs} 回)…` : "生成を始めました…"; $("#log").hidden = false; $("#log").textContent = ""; $("#grid").innerHTML = ""; $("#grid").classList.remove("grouped");
     $("#results").scrollIntoView({ behavior: "smooth", block: "start" });
     poll();
   } catch (e) { $("#err").textContent = e.message; toast("生成できませんでした"); }
@@ -735,7 +763,7 @@ async function poll() {
   try {
     const j = await api("/api/job/" + jobId);
     $("#log").textContent = j.log.join("\n"); $("#log").scrollTop = 1e9;
-    showImages(j.images, $("#grid"));
+    if (j.groups && j.groups.length > 1) showGroups(j.groups, $("#grid")); else showImages(j.images, $("#grid"));
     const who = j.steps > 1 ? `${j.step}/${j.steps} 回目 ${j.current} ` : "";
     const left = j.total ? `\nあと ${j.remaining} 枚(${j.done}/${j.total} 枚できた)${j.eta != null ? "・残り約 " + fmtTime(j.eta) : ""}` : "";
     if (["タグ付け", "学習"].includes(j.current)) {
@@ -930,9 +958,10 @@ async function init() {
     const id = $("#newId").value.trim() || "newchar";
     try { $("#newYaml").value = (await api("/api/character/template?char=" + encodeURIComponent(id))).text; } catch (e) { $("#newErr").textContent = e.message; }
   };
+  $("#cmpOn").addEventListener("change", () => { $("#cmpBox").hidden = !$("#cmpOn").checked; changed(); });
   $("#newCreate").onclick = createChar; $("#trainUpload").onclick = uploadTrain;
   $("#loraPrep").onclick = () => startLora("prep"); $("#loraTrain").onclick = () => startLora("train");
-  for (const id of ["hairstyle", "lora", "style", "loraStrength", "styleStrength", "cfg", "count", "seed", "name", "r18", "repeat", "avoidOutfit", "hires", "size"]) $("#" + id).addEventListener("input", changed);
+  for (const id of ["hairstyle", "lora", "style", "loraStrength", "styleStrength", "cfg", "count", "seed", "name", "r18", "repeat", "avoidOutfit", "hires", "size", "cmpStrengths"]) $("#" + id).addEventListener("input", changed);
   $("#search").addEventListener("input", renderPalette);
   for (const b of $$("#outfitMode button")) b.onclick = () => { S.outfitMode = b.dataset.mode; changed(); };
   for (const b of $$(".clear")) b.onclick = ev => { ev.stopPropagation(); S[b.dataset.zone] = []; changed(); };

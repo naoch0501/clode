@@ -440,8 +440,43 @@ def build_args(state: dict, root: Path = ROOT, cid: str | None = None, main: boo
     return args
 
 
+COMPARE_MAX = 40
+
+
+def build_compare_runs(state: dict, root: Path = ROOT) -> list[tuple[str, list[str]]]:
+    """エポック(LoRA ファイル)× 強さ を、同じシードで 1 組ずつ描く。"""
+    cmp = state.get("compare") or {}
+    names = [str(n) for n in (cmp.get("loras") or []) if str(n).strip()]
+    if not names:
+        raise UIError("比べる LoRA を 1 つ以上選んでください。")
+    have = set(list_loras(root.parent / "ComfyUI" / "models" / "loras"))
+    for n in names:
+        if not SAFE_NAME.match(n) or (have and n not in have):
+            raise UIError(f"LoRA '{n}' が ComfyUI/models/loras にありません。")
+    strengths = []
+    for t in str(cmp.get("strengths") or "0.8").replace("、", ",").split(","):
+        if t.strip():
+            strengths.append(_num(t.strip(), 0, 2, float, "LoRA の強さ"))
+    if not strengths:
+        raise UIError("強さを 1 つ以上入れてください(例: 0.7, 0.8, 0.9)。")
+    if len(names) * len(strengths) > COMPARE_MAX:
+        raise UIError(f"組み合わせが多すぎます({len(names) * len(strengths)} 通り)。{COMPARE_MAX} 通りまでにしてください。")
+    seed = _num(state.get("seed"), 0, 2**32 - 1, int, "シード")
+    if seed is None:
+        seed = int.from_bytes(os.urandom(4), "big")   # 全部の組み合わせで同じシードを使う
+    chars = {c["id"]: c for c in list_characters(root)}
+    runs = []
+    for n in names:
+        for st in strengths:
+            sub = {**state, "lora": n, "lora_strength": st, "seed": seed, "name": f"比較_{n}_{st:g}"}
+            runs.append((f"{n} × {st:g}", build_args(sub, root, chars=chars)))
+    return runs
+
+
 def build_runs(state: dict, root: Path = ROOT) -> list[tuple[str, list[str]]]:
-    """メインのキャラ＋「続けて描く」キャラを、繰り返し回数ぶん並べる。"""
+    """メインのキャラ＋「続けて描く」キャラを、繰り返し回数ぶん並べる。比較のときは build_compare_runs。"""
+    if state.get("compare"):
+        return build_compare_runs(state, root)
     chars = {c["id"]: c for c in list_characters(root)}
     main_id = str(state.get("character") or "")
     order = [main_id] + [c for c in (state.get("also") or []) if c != main_id]
@@ -481,6 +516,7 @@ class Job:
         self.lines: list[str] = []
         self.images: list[str] = []
         self.folders: list[str] = []
+        self.groups: list[dict] = []
         self.status = "running"
         self.returncode = None
         self.step = 0
@@ -509,7 +545,9 @@ class Job:
         del self.lines[:-300]
 
     def _run_all(self):
+        self.groups = []
         for i, (label, argv) in enumerate(self.runs):
+            self.groups.append({"label": label, "images": []})
             if self._stop.is_set():
                 break
             self.step = i + 1
@@ -524,6 +562,7 @@ class Job:
                 m = re.search(r"保存:\s*(.+)$", line)
                 if m:
                     self.images.append(m.group(1).strip())
+                    self.groups[-1]["images"].append(m.group(1).strip())
                 m = re.search(r"フォルダ:\s*(.+)$", line)
                 if m:
                     self.folders.append(m.group(1).strip())
@@ -567,7 +606,9 @@ class Job:
                 "done": done, "total": self.total, "remaining": max(0, self.total - done),
                 "elapsed": round(elapsed), "eta": eta,
                 "log": self.lines[-40:], "images": [r for r in map(rel, self.images) if r],
-                "folder": folders[-1] if folders else "", "folders": folders}
+                "folder": folders[-1] if folders else "", "folders": folders,
+                "groups": [{"label": g["label"], "images": [r for r in map(rel, g["images"]) if r]}
+                           for g in getattr(self, "groups", [])]}
 
 
 # --- サーバー -----------------------------------------------------------------------

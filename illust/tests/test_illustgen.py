@@ -823,3 +823,24 @@ def test_ui_create_character_and_train_images(tmp_path):
     (root / "characters/kagari/lora/dataset").mkdir(parents=True)
     assert ui.lora_args({"character": "kagari", "dim": 8, "resolution": 896}, root, "train") == \
         ["lora-train", "-c", "characters/kagari", "--dim", "8", "--resolution", "896"]
+
+
+def test_ui_compare_runs(tmp_path):
+    from illustgen import ui
+    root = ui_root(tmp_path)
+    loras = tmp_path / "ComfyUI/models/loras"
+    loras.mkdir(parents=True)
+    for n in ("suu_oc", "suu_oc-000006", "suu_oc-000008"):
+        (loras / f"{n}.safetensors").write_bytes(b"")
+    state = {"character": "suu", "scene": "smile", "count": 4, "also": ["suu"], "repeat": 3,
+             "compare": {"loras": ["suu_oc-000008", "suu_oc"], "strengths": "0.7、0.9"}}
+    runs = ui.build_runs(state, root)
+    assert [label for label, _ in runs] == ["suu_oc-000008 × 0.7", "suu_oc-000008 × 0.9", "suu_oc × 0.7", "suu_oc × 0.9"]
+    seeds = {dict(zip(a, a[1:]))["--seed"] for _, a in runs}
+    assert len(seeds) == 1                                       # 全部同じシード
+    first = dict(zip(runs[0][1], runs[0][1][1:]))
+    assert first["--lora"] == "suu_oc-000008:0.7" and first["-n"] == "4" and first["--name"] == "比較_suu_oc-000008_0.7"
+    for bad in ({"loras": []}, {"loras": ["nope"]}, {"loras": ["suu_oc"], "strengths": "5"},
+                {"loras": ["suu_oc"], "strengths": ",".join(["0.5"] * 41)}):
+        with pytest.raises(ui.UIError):
+            ui.build_runs({**state, "compare": bad}, root)
