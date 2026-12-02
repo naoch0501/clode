@@ -207,6 +207,8 @@ details.paste select { max-width: 100%; min-width: 0; padding: 5px 8px; border: 
       <div class="field"><label for="count">枚数</label><input type="number" id="count" min="1" max="500" value="8"></div>
       <div class="field"><label for="seed">シード(空ならランダム)</label><input type="number" id="seed" min="0"></div>
     </div>
+    <div class="field"><label for="hires">高解像度(描いたあとに大きくして描き直す)</label>
+      <select id="hires"><option value="">しない</option><option value="1.5">1.5 倍(おすすめ)</option><option value="2">2 倍(時間がかかる)</option></select></div>
     <div class="field"><label for="name">保存フォルダの名前(日本語OK)</label><input type="text" id="name" placeholder="例: チアI字バランス"></div>
     <label class="check"><input type="checkbox" id="r18" checked> R18</label>
     <h2 style="margin-top:14px">続けて描く</h2>
@@ -251,7 +253,7 @@ details.paste select { max-width: 100%; min-width: 0; padding: 5px 8px; border: 
 </div>
 <div class="lightbox" id="lightbox">
   <img alt="">
-  <div class="bar"><span id="lbSeed"></span><button class="btn" id="lbUse">このシードで描き直す</button><button class="btn" id="lbClose">閉じる</button></div>
+  <div class="bar"><span id="lbSeed"></span><button class="btn" id="lbUse">このシードで描き直す</button><button class="btn primary" id="lbHires">高解像度で描き直す</button><button class="btn" id="lbClose">閉じる</button></div>
 </div>
 <div class="toast" id="toast"></div>
 
@@ -383,6 +385,8 @@ function parseCommand(text) {
     else if (k === "--no-style") r.style = "none";
     else if (k === "--cfg") { r.cfg = v; i++; }
     else if (k === "--hairstyle") { r.hairstyle = v; i++; }
+    else if (k === "--seed") { r.seed = v; i++; }
+    else if (k === "--hires") { r.hires = v; i++; }
   }
   return r;
 }
@@ -435,6 +439,8 @@ function applyCommand(text, noConfirm) {
   if (r.style) { $("#style").value = r.style; if (r.style_strength) $("#styleStrength").value = r.style_strength; }
   else if (r.style_strength) $("#styleStrength").value = r.style_strength;
   if (r.cfg) $("#cfg").value = r.cfg;
+  $("#seed").value = r.seed || "";
+  $("#hires").value = r.hires && [...$("#hires").options].some(o => o.value === String(+r.hires)) ? String(+r.hires) : "";
   changed(); toast("読み込みました。「＋ 今の内容をセットに登録」で保存できます");
   return true;
 }
@@ -596,7 +602,7 @@ function buildState() {
     style: styleSel || null,
     style_strength: styleSel === "none" ? null : (styleSel || Math.abs(ss - d.styleStrength) > 1e-6 ? ss : null),
     cfg: Math.abs(cfg - d.cfg) > 1e-6 ? cfg : null,
-    count: $("#count").value, seed: $("#seed").value, name: $("#name").value,
+    count: $("#count").value, seed: $("#seed").value, name: $("#name").value, hires: $("#hires").value || null,
     also: $$("#also input:checked").map(i => i.value), repeat: $("#repeat").value,
     avoid_own_outfit: $("#avoidOutfit").checked,
   };
@@ -764,9 +770,28 @@ function closeEditor() {
   $("#editor").classList.remove("open");
 }
 
+async function hiresRedo(rel, seed) {
+  // その画像を描いたときの設定(prompt.txt)を読み込んで、同じシードを 1.5 倍で 1 枚だけ描き直す
+  const folder = rel.split("/").slice(0, -1).join("/");
+  try {
+    const r = await fetch("/out/" + folder.split("/").map(encodeURIComponent).join("/") + "/prompt.txt");
+    const line = r.ok ? (await r.text()).split("\n").find(l => l.startsWith("python -m illustgen")) : null;
+    if (!line || !applyCommand(line, true)) throw new Error();
+  } catch { return toast("この画像の設定(prompt.txt)を読み込めませんでした"); }
+  $("#also").querySelectorAll("input").forEach(i => { i.checked = false; });
+  $("#repeat").value = 1; $("#seed").value = seed; $("#count").value = 1;
+  if (!$("#hires").value) $("#hires").value = "1.5";
+  $("#name").value = ($("#name").value || "描き直し").replace(/_高解像度$/, "") + "_高解像度";
+  clearTimeout(cmdTimer); await refreshCommand();
+  if ($("#err").textContent) return toast("エラーがあるので描き直しませんでした");
+  if (!confirm(`seed ${seed} を高解像度(${$("#hires").value} 倍)で 1 枚描き直しますか？`)) return;
+  generate();
+}
 function openLightbox(rel, seed) {
   const lb = $("#lightbox"); $("img", lb).src = "/out/" + rel.split("/").map(encodeURIComponent).join("/");
   $("#lbSeed").textContent = seed ? "seed " + seed : ""; $("#lbUse").hidden = !seed;
+  $("#lbHires").hidden = !seed;
+  $("#lbHires").onclick = () => { lb.classList.remove("open"); hiresRedo(rel, seed); };
   $("#lbUse").onclick = () => { $("#seed").value = seed; $("#count").value = 1; lb.classList.remove("open"); changed(); toast(`seed ${seed} を入れました(1 枚)`); };
   lb.classList.add("open");
 }
@@ -787,7 +812,7 @@ async function init() {
   document.addEventListener("visibilitychange", () => { if (!document.hidden && !jobId) attachRunning(); });
 
   sel.onchange = () => { S.scene = []; S.outfit = []; S.negative = []; S.outfitMode = "default"; $("#name").value = ""; loadLocal(sel.value); changed(); loadRecent(); };
-  for (const id of ["hairstyle", "lora", "style", "loraStrength", "styleStrength", "cfg", "count", "seed", "name", "r18", "repeat", "avoidOutfit"]) $("#" + id).addEventListener("input", changed);
+  for (const id of ["hairstyle", "lora", "style", "loraStrength", "styleStrength", "cfg", "count", "seed", "name", "r18", "repeat", "avoidOutfit", "hires"]) $("#" + id).addEventListener("input", changed);
   $("#search").addEventListener("input", renderPalette);
   for (const b of $$("#outfitMode button")) b.onclick = () => { S.outfitMode = b.dataset.mode; changed(); };
   for (const b of $$(".clear")) b.onclick = ev => { ev.stopPropagation(); S[b.dataset.zone] = []; changed(); };

@@ -72,6 +72,10 @@ def cmd_generate(args, cfg) -> None:
         if getattr(args, key) is not None:
             d[key] = getattr(args, key)
     rating = cfg.get("ratings", {}).get(args.rating, {})
+    if args.hires is not None and not 1.0 < args.hires <= 2.0:
+        sys.exit("--hires は 1.0 より大きく 2.0 以下にしてください（おすすめは 1.5）。")
+    if not 0.05 <= args.hires_denoise <= 0.9:
+        sys.exit("--hires-denoise は 0.05〜0.9 にしてください（おすすめは 0.4）。")
 
     if args.lora:
         char.lora = []
@@ -124,6 +128,7 @@ def cmd_generate(args, cfg) -> None:
     for i in range(args.count):
         values = {
             **d, "positive": positive, "negative": negative, "seed": seed + i,
+            **({"hires_scale": args.hires, "hires_denoise": args.hires_denoise} if args.hires else {}),
             "batch_size": 1, "reference_weight": args.weight if args.weight is not None else char.reference_weight,
         }
         print(f"[{i + 1}/{args.count}] seed={seed + i} を生成中...", flush=True)
@@ -185,7 +190,7 @@ seed: {seeds}
 モデル: {d["checkpoint"]}
 LoRA: {loras}
 ワークフロー: {workflow.name}
-サイズ: {d["width"]}x{d["height"]} / steps {d["steps"]} / cfg {d["cfg"]}
+サイズ: {d["width"]}x{d["height"]}{f" → 高解像度 {args.hires:g} 倍（{round(d['width'] * args.hires)}x{round(d['height'] * args.hires)}、描き直しの強さ {args.hires_denoise:g}）" if getattr(args, "hires", None) else ""} / steps {d["steps"]} / cfg {d["cfg"]}
 
 --- Positive ---
 {positive}
@@ -470,6 +475,10 @@ def main(argv=None) -> None:
     p.add_argument("--steps", type=int)
     p.add_argument("--cfg", type=float)
     p.add_argument("--checkpoint")
+    p.add_argument("--hires", type=float, metavar="倍率",
+                   help="描いたあとに大きくして描き直す（高解像度）。1.5 がおすすめ。気に入ったシードで --seed 番号 -n 1 と一緒に使う")
+    p.add_argument("--hires-denoise", type=float, default=0.4,
+                   help="高解像度で描き直す強さ 0.2〜0.6（上げるほど描き込みが増えるが、元の絵から変わりやすい）")
     p.set_defaults(func=cmd_generate)
 
     p = sub.add_parser("duo", help="2 人を 1 枚に描く（左: -a、右: -b）")

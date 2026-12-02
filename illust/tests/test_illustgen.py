@@ -731,3 +731,48 @@ def test_ui_yaml_editor(tmp_path):
     for bad_id in ("../suu", "nobody"):
         with pytest.raises(ui.UIError):
             ui.read_yaml_text(root, bad_id)
+
+
+def test_apply_hires():
+    from illustgen.providers.comfyui import apply_hires
+    wf = json.loads((ROOT / "workflows/sdxl_txt2img.json").read_text())
+    wf = apply_loras(wf, [{"name": "a.safetensors"}])
+    out = apply_hires(wf, 1.5, 0.35)
+    assert out["hires_up"]["inputs"] == {"samples": ["3", 0], "upscale_method": "bislerp", "scale_by": 1.5}
+    ks = out["hires_ks"]["inputs"]
+    assert ks["latent_image"] == ["hires_up", 0] and ks["denoise"] == 0.35
+    assert ks["model"] == out["3"]["inputs"]["model"] and ks["seed"] == "{{seed}}"
+    assert out["8"]["inputs"]["samples"] == ["hires_ks", 0]
+    assert wf["8"]["inputs"]["samples"] == ["3", 0]          # 元のワークフローは書き換えない
+
+
+def test_generate_hires_end_to_end(tmp_path):
+    server = HTTPServer(("127.0.0.1", 0), FakeComfy)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    cfg = __import__("yaml").safe_load((ROOT / "config.example.yaml").read_text())
+    cfg["comfyui"]["url"] = f"http://127.0.0.1:{server.server_port}"
+    cfg["output_dir"] = str(tmp_path / "out")
+    cfg["audit_log"] = str(tmp_path / "out/audit.jsonl")
+    cfg_path = tmp_path / "config.yaml"
+    cfg_path.write_text(json.dumps(cfg))
+    char = write_char(tmp_path / "chars/test", reference_images=[])
+    try:
+        main(["--config", str(cfg_path), "generate", "-c", str(char), "-s", "sitting", "--seed", "9", "--hires", "1.5"])
+        with pytest.raises(SystemExit):
+            main(["--config", str(cfg_path), "generate", "-c", str(char), "-s", "sitting", "--hires", "3"])
+    finally:
+        server.shutdown()
+    wf = FakeComfy.received["prompt"]
+    assert wf["hires_up"]["inputs"]["scale_by"] == 1.5 and wf["hires_ks"]["inputs"]["seed"] == 9
+    note = next((tmp_path / "out/test").rglob("prompt.txt")).read_text(encoding="utf-8")
+    assert "高解像度 1.5 倍（1248x1824" in note
+
+
+def test_ui_hires_flag(tmp_path):
+    from illustgen import ui
+    root = ui_root(tmp_path)
+    args = ui.build_args({"character": "suu", "scene": "smile", "hires": "1.5", "seed": 3, "count": 1}, root)
+    assert dict(zip(args, args[1:]))["--hires"] == "1.5"
+    assert "--hires" not in ui.build_args({"character": "suu", "scene": "smile", "hires": None}, root)
+    with pytest.raises(ui.UIError):
+        ui.build_args({"character": "suu", "scene": "smile", "hires": 5}, root)

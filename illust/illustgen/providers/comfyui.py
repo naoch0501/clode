@@ -74,6 +74,8 @@ class ComfyUIProvider:
 
     def generate(self, workflow_path: Path, values: dict, refs: list[Path], loras: list[dict] | None = None) -> list[bytes]:
         workflow = apply_loras(json.loads(workflow_path.read_text(encoding="utf-8")), loras or [])
+        if values.get("hires_scale"):
+            workflow = apply_hires(workflow, float(values["hires_scale"]), float(values.get("hires_denoise", 0.4)))
         values = dict(values)
         if refs:
             values["reference_image"] = self.upload(refs[0])
@@ -141,3 +143,20 @@ def apply_loras(workflow: dict, loras: list[dict]) -> dict:
                 node["inputs"][key] = prev_clip
     workflow.update(new_nodes)
     return workflow
+
+
+def apply_hires(workflow: dict, scale: float, denoise: float = 0.4) -> dict:
+    """1 回目の絵を scale 倍に大きくして、同じシードで薄く描き直す（hires fix）。
+    ComfyUI の標準ノード（LatentUpscaleBy + KSampler）だけを使う。"""
+    wf = copy.deepcopy(workflow)
+    dec_id, dec = next((k, v) for k, v in wf.items() if v.get("class_type") == "VAEDecode")
+    ks_id = dec["inputs"]["samples"][0]
+    ks = wf[ks_id]
+    if ks.get("class_type") != "KSampler":
+        raise ValueError("高解像度にするための KSampler が見つかりません")
+    wf["hires_up"] = {"class_type": "LatentUpscaleBy",
+                      "inputs": {"samples": [ks_id, 0], "upscale_method": "bislerp", "scale_by": scale}}
+    wf["hires_ks"] = {"class_type": "KSampler",
+                      "inputs": {**ks["inputs"], "latent_image": ["hires_up", 0], "denoise": denoise}}
+    dec["inputs"]["samples"] = ["hires_ks", 0]
+    return wf

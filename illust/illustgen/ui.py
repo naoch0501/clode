@@ -287,6 +287,9 @@ def build_args(state: dict, root: Path = ROOT, cid: str | None = None, main: boo
     if seed is not None and use_seed:
         args += ["--seed", str(seed)]
 
+    hires = _num(state.get("hires"), 1.0, 2.0, float, "高解像度の倍率")
+    if hires and hires > 1.0:
+        args += ["--hires", f"{hires:g}"]
     args += ["-s", scene]
     negative = join_tags(state.get("negative"))
     if state.get("avoid_own_outfit", True) and mode in ("nude", "custom") and char.get("outfit"):
