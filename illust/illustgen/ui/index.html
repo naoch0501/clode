@@ -207,6 +207,14 @@ details.paste select { max-width: 100%; min-width: 0; padding: 5px 8px; border: 
       <div class="field"><label for="count">枚数</label><input type="number" id="count" min="1" max="500" value="8"></div>
       <div class="field"><label for="seed">シード(空ならランダム)</label><input type="number" id="seed" min="0"></div>
     </div>
+    <div class="field"><label for="size">絵の大きさ(縦横の比率)</label>
+      <select id="size">
+        <option value="">標準(縦長 832×1216)</option>
+        <option value="1344x768">横長 16:9(1344×768)</option>
+        <option value="768x1344">縦長 9:16(768×1344)</option>
+        <option value="1216x832">横長 3:2(1216×832)</option>
+        <option value="1024x1024">正方形(1024×1024)</option>
+      </select></div>
     <div class="field"><label for="hires">高解像度(描いたあとに大きくして描き直す)</label>
       <select id="hires"><option value="">しない</option><option value="1.5">1.5 倍(おすすめ)</option><option value="2">2 倍(時間がかかる)</option></select></div>
     <div class="field"><label for="name">保存フォルダの名前(日本語OK)</label><input type="text" id="name" placeholder="例: チアI字バランス"></div>
@@ -387,6 +395,8 @@ function parseCommand(text) {
     else if (k === "--hairstyle") { r.hairstyle = v; i++; }
     else if (k === "--seed") { r.seed = v; i++; }
     else if (k === "--hires") { r.hires = v; i++; }
+    else if (k === "--width") { r.width = v; i++; }
+    else if (k === "--height") { r.height = v; i++; }
   }
   return r;
 }
@@ -441,6 +451,9 @@ function applyCommand(text, noConfirm) {
   if (r.cfg) $("#cfg").value = r.cfg;
   $("#seed").value = r.seed || "";
   $("#hires").value = r.hires && [...$("#hires").options].some(o => o.value === String(+r.hires)) ? String(+r.hires) : "";
+  const sz = r.width && r.height ? `${+r.width}x${+r.height}` : "";
+  if (sz && ![...$("#size").options].some(o => o.value === sz)) $("#size").add(new Option(`${+r.width}×${+r.height}(読み込んだ大きさ)`, sz));
+  $("#size").value = sz;
   changed(); toast("読み込みました。「＋ 今の内容をセットに登録」で保存できます");
   return true;
 }
@@ -602,7 +615,7 @@ function buildState() {
     style: styleSel || null,
     style_strength: styleSel === "none" ? null : (styleSel || Math.abs(ss - d.styleStrength) > 1e-6 ? ss : null),
     cfg: Math.abs(cfg - d.cfg) > 1e-6 ? cfg : null,
-    count: $("#count").value, seed: $("#seed").value, name: $("#name").value, hires: $("#hires").value || null,
+    count: $("#count").value, seed: $("#seed").value, name: $("#name").value, hires: $("#hires").value || null, size: $("#size").value || null,
     also: $$("#also input:checked").map(i => i.value), repeat: $("#repeat").value,
     avoid_own_outfit: $("#avoidOutfit").checked,
   };
@@ -612,7 +625,8 @@ function saveLocal() {
   store.set("illustgen-ui:" + id, { S, hair: $("#hairstyle").value, lora: $("#lora").value, style: $("#style").value,
     ls: $("#loraStrength").value, ss: $("#styleStrength").value, cfg: $("#cfg").value,
     count: $("#count").value, name: $("#name").value, r18: $("#r18").checked,
-    also: $$("#also input:checked").map(i => i.value), repeat: $("#repeat").value, avoid: $("#avoidOutfit").checked });
+    also: $$("#also input:checked").map(i => i.value), repeat: $("#repeat").value, avoid: $("#avoidOutfit").checked,
+    size: $("#size").value, hires: $("#hires").value });
   store.set("illustgen-ui:last", id);
 }
 function loadLocal(id) {
@@ -624,6 +638,8 @@ function loadLocal(id) {
       if (v[k] != null) $(sel).value = v[k];
     if (v.r18 != null) $("#r18").checked = v.r18;
     if (v.repeat != null) $("#repeat").value = v.repeat;
+    if (v.size != null && [...$("#size").options].some(o => o.value === v.size)) $("#size").value = v.size;
+    if (v.hires != null) $("#hires").value = v.hires;
     if (v.avoid != null) $("#avoidOutfit").checked = v.avoid;
     for (const i of $$("#also input")) i.checked = (v.also || []).includes(i.value);
   }
@@ -812,7 +828,7 @@ async function init() {
   document.addEventListener("visibilitychange", () => { if (!document.hidden && !jobId) attachRunning(); });
 
   sel.onchange = () => { S.scene = []; S.outfit = []; S.negative = []; S.outfitMode = "default"; $("#name").value = ""; loadLocal(sel.value); changed(); loadRecent(); };
-  for (const id of ["hairstyle", "lora", "style", "loraStrength", "styleStrength", "cfg", "count", "seed", "name", "r18", "repeat", "avoidOutfit", "hires"]) $("#" + id).addEventListener("input", changed);
+  for (const id of ["hairstyle", "lora", "style", "loraStrength", "styleStrength", "cfg", "count", "seed", "name", "r18", "repeat", "avoidOutfit", "hires", "size"]) $("#" + id).addEventListener("input", changed);
   $("#search").addEventListener("input", renderPalette);
   for (const b of $$("#outfitMode button")) b.onclick = () => { S.outfitMode = b.dataset.mode; changed(); };
   for (const b of $$(".clear")) b.onclick = ev => { ev.stopPropagation(); S[b.dataset.zone] = []; changed(); };

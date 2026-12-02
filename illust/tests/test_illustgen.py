@@ -776,3 +776,14 @@ def test_ui_hires_flag(tmp_path):
     assert "--hires" not in ui.build_args({"character": "suu", "scene": "smile", "hires": None}, root)
     with pytest.raises(ui.UIError):
         ui.build_args({"character": "suu", "scene": "smile", "hires": 5}, root)
+
+
+def test_ui_size(tmp_path):
+    from illustgen import ui
+    root = ui_root(tmp_path)
+    args = ui.build_args({"character": "suu", "scene": "smile", "size": "1344x768"}, root)
+    pairs = dict(zip(args, args[1:]))
+    assert pairs["--width"] == "1344" and pairs["--height"] == "768"
+    for bad in ("1344x700", "99999x768", "abc"):
+        with pytest.raises(ui.UIError):
+            ui.build_args({"character": "suu", "scene": "smile", "size": bad}, root)

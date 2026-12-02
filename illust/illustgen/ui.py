@@ -287,6 +287,13 @@ def build_args(state: dict, root: Path = ROOT, cid: str | None = None, main: boo
     if seed is not None and use_seed:
         args += ["--seed", str(seed)]
 
+    size = str(state.get("size") or "").strip()
+    if size:
+        m = re.fullmatch(r"(\d{3,4})x(\d{3,4})", size)
+        w, h = (int(m.group(1)), int(m.group(2))) if m else (0, 0)
+        if not (512 <= w <= 2048 and 512 <= h <= 2048 and w % 64 == 0 and h % 64 == 0):
+            raise UIError(f"大きさ '{size}' は使えません(512〜2048 の 64 の倍数で、横x縦)。")
+        args += ["--width", str(w), "--height", str(h)]
     hires = _num(state.get("hires"), 1.0, 2.0, float, "高解像度の倍率")
     if hires and hires > 1.0:
         args += ["--hires", f"{hires:g}"]
