@@ -6,6 +6,8 @@ prompt.txt はコマンドから実行したときと同じになる。
 """
 from __future__ import annotations
 
+import base64
+import io
 import json
 import mimetypes
 import os
@@ -150,9 +152,8 @@ def read_yaml_text(root: Path, cid: str) -> dict:
     return {"text": (d / "character.yaml").read_text(encoding="utf-8"), "backups": list_backups(d)}
 
 
-def save_yaml_text(root: Path, cid: str, text: str) -> dict:
-    """書き方と安全チェックを通ったときだけ保存する。前の中身は backups/ に残す。"""
-    d = char_dir(root, cid)
+def _check_yaml(d: Path, text: str) -> str:
+    """character.yaml の中身を、書き方・数字・安全チェック・参考画像の有無で確かめる。整えた中身を返す。"""
     text = str(text or "")
     if not text.strip():
         raise UIError("中身が空です。")
@@ -173,6 +174,13 @@ def save_yaml_text(root: Path, cid: str, text: str) -> dict:
                 raise UIError(f"reference_images の画像が見つかりません: {ref.name}")
     finally:
         tmp.unlink(missing_ok=True)
+    return text
+
+
+def save_yaml_text(root: Path, cid: str, text: str) -> dict:
+    """書き方と安全チェックを通ったときだけ保存する。前の中身は backups/ に残す。"""
+    d = char_dir(root, cid)
+    text = _check_yaml(d, text)
     cur = d / "character.yaml"
     old = cur.read_text(encoding="utf-8")
     if old != text:
@@ -183,6 +191,123 @@ def save_yaml_text(root: Path, cid: str, text: str) -> dict:
             (b / extra).unlink(missing_ok=True)
         cur.write_text(text, encoding="utf-8")
     return {"text": text, "backups": list_backups(d)}
+
+
+# --- 新しいキャラを作る・学習画像を入れる ------------------------------------------------
+NEW_ID = re.compile(r"^[a-z0-9][a-z0-9_]{0,31}$")
+TRAIN_MAX_BYTES = 20 * 1024 * 1024
+
+
+def template_yaml(cid: str) -> str:
+    return f"""name: {cid}
+trigger: {cid}_oc
+source: original
+age: 25
+description: (どんなキャラか、日本語でメモ)
+appearance: "1girl, solo, adult woman, (mature female:1.2), adult proportions, adult face, (髪の色) hair, (目の色) eyes, slender, medium breasts, smile"
+hair: "long hair, bangs"
+hairstyles: {{}}
+outfit: "(いつもの服のタグ)"
+reference_images: []
+reference_weight: 0.6
+lora: []
+style: styles/mystyle
+style_strength: 0.8
+cfg: 4.0
+negative: "(childlike:1.3), (baby face:1.3), petite, (loli:1.3), (text:1.3), (watermark:1.3), speech bubble, oversaturated"
+"""
+
+
+def create_character(root: Path, cid: str, text: str) -> dict:
+    cid = str(cid or "").strip()
+    if not NEW_ID.match(cid) or cid == "example":
+        raise UIError("キャラの名前は、半角の小文字・数字・_ で 1〜32 文字にしてください(例: kagari)。")
+    d = root / "characters" / cid
+    if d.exists():
+        raise UIError(f"characters/{cid} はもうあります。設定を変えるときは「このキャラの設定(YAML)を編集」を使ってください。")
+    d.mkdir(parents=True)
+    try:
+        text = _check_yaml(d, text)
+        (d / "character.yaml").write_text(text, encoding="utf-8")
+        (d / "train").mkdir()
+    except Exception:
+        for p in sorted(d.rglob("*"), reverse=True):
+            p.unlink() if p.is_file() else p.rmdir()
+        d.rmdir()
+        raise
+    return {"id": cid, "text": text}
+
+
+def train_dir(root: Path, cid: str) -> Path:
+    t = char_dir(root, cid) / "train"
+    t.mkdir(exist_ok=True)
+    return t
+
+
+def list_train(root: Path, cid: str) -> list[str]:
+    return sorted(p.name for p in train_dir(root, cid).iterdir() if p.suffix.lower() in IMAGE_EXTS)
+
+
+def add_train_image(root: Path, cid: str, filename: str, data_b64: str) -> list[str]:
+    """学習画像を 1 枚入れる。画像として開けて、写真らしくない(カメラの EXIF がない)ものだけ受け付ける。"""
+    from PIL import Image
+    t = train_dir(root, cid)
+    try:
+        raw = base64.b64decode(str(data_b64 or "").split(",")[-1], validate=True)
+    except ValueError:
+        raise UIError("画像を読めませんでした。") from None
+    if not raw or len(raw) > TRAIN_MAX_BYTES:
+        raise UIError("画像が大きすぎます(20MB まで)。")
+    try:
+        with Image.open(io.BytesIO(raw)) as img:
+            img.verify()
+        with Image.open(io.BytesIO(raw)) as img:
+            fmt = (img.format or "").lower()
+    except Exception:
+        raise UIError(f"{filename} は画像として開けませんでした(PNG・JPG・WEBP にしてください)。") from None
+    ext = {"png": ".png", "jpeg": ".jpg", "webp": ".webp"}.get(fmt)
+    if not ext:
+        raise UIError(f"{filename}: PNG・JPG・WEBP の画像にしてください(今は {fmt or '不明'})。")
+    stem = re.sub(r"[^A-Za-z0-9_\-]+", "_", Path(str(filename or "image")).stem)[:40].strip("_") or "image"
+    out = t / f"{stem}{ext}"
+    n = 1
+    while out.exists():
+        out = t / f"{stem}_{n}{ext}"
+        n += 1
+    out.write_bytes(raw)
+    try:
+        safety.check_reference_image(out)
+    except safety.SafetyError:
+        out.unlink(missing_ok=True)
+        raise
+    return list_train(root, cid)
+
+
+def delete_train_image(root: Path, cid: str, name: str) -> list[str]:
+    t = train_dir(root, cid)
+    if name not in list_train(root, cid):
+        raise UIError("その画像は見つかりません。")
+    (t / name).unlink()
+    return list_train(root, cid)
+
+
+def lora_args(state: dict, root: Path, kind: str) -> list[str]:
+    cid = str(state.get("character") or "")
+    char_dir(root, cid)
+    if kind == "prep":
+        if not list_train(root, cid):
+            raise UIError("学習画像がまだありません。先に画像を入れてください。")
+        args = ["lora-prep", "-c", f"characters/{cid}"]
+        if state.get("keep_hairstyle", True):
+            args.append("--keep-hairstyle")
+        return args
+    dim = _num(state.get("dim"), 4, 64, int, "dim") or 16
+    reso = _num(state.get("resolution"), 512, 1024, int, "解像度") or 1024
+    if reso % 64:
+        raise UIError("解像度は 64 の倍数にしてください(1024・896・768 など)。")
+    if not (char_dir(root, cid) / "lora" / "dataset").is_dir():
+        raise UIError("先に「タグ付け」をしてください。")
+    return ["lora-train", "-c", f"characters/{cid}", "--dim", str(dim), "--resolution", str(reso)]
 
 
 def restore_yaml(root: Path, cid: str, backup: str) -> dict:
@@ -536,6 +661,24 @@ def make_handler(app: App, allowed_hosts: set[str] | None):
                                    "loras": list_loras(app.root.parent / "ComfyUI" / "models" / "loras")})
             if path == "/api/tags":
                 return self._json({**load_tags(), "my_presets": load_my_presets(app.presets_path)})
+            if path == "/api/character/template":
+                cid = parse_qs(url.query).get("char", ["newchar"])[0]
+                return self._json({"text": template_yaml(cid if NEW_ID.match(cid or "") else "newchar")})
+            if path == "/api/train":
+                try:
+                    return self._json({"images": list_train(app.root, parse_qs(url.query).get("char", [""])[0])})
+                except UIError as e:
+                    return self._error(str(e))
+            m = re.fullmatch(r"/train/([A-Za-z0-9_.\-]+)/([^/]+)", path)
+            if m:
+                try:
+                    cid, name = m.group(1), unquote(m.group(2))
+                    if name not in list_train(app.root, cid):
+                        raise UIError("ない")
+                    f = train_dir(app.root, cid) / name
+                except UIError:
+                    return self._error("ファイルが見つかりません。", 404)
+                return self._send(200, f.read_bytes(), mimetypes.guess_type(f.name)[0] or "application/octet-stream")
             if path == "/api/yaml":
                 try:
                     return self._json(read_yaml_text(app.root, parse_qs(url.query).get("char", [""])[0]))
@@ -569,10 +712,30 @@ def make_handler(app: App, allowed_hosts: set[str] | None):
                 return self._error("JSON で送ってください。", 415)
             try:
                 n = int(self.headers.get("Content-Length") or 0)
-                state = json.loads(self.rfile.read(min(n, 1_000_000)) or b"{}")
+                limit = 30_000_000 if urlparse(self.path).path == "/api/train/upload" else 1_000_000
+                if n > limit:
+                    return self._error("送る内容が大きすぎます。", 413)
+                state = json.loads(self.rfile.read(n) or b"{}")
             except (ValueError, json.JSONDecodeError):
                 return self._error("送られた内容を読めません。")
             path = urlparse(self.path).path
+            if path in ("/api/character/create", "/api/train/upload", "/api/train/delete", "/api/lora/prep", "/api/lora/train"):
+                try:
+                    with app.lock:
+                        if path == "/api/character/create":
+                            return self._json(create_character(app.root, state.get("id"), state.get("text")))
+                        cid = str(state.get("character") or "")
+                        if path == "/api/train/upload":
+                            return self._json({"images": add_train_image(app.root, cid, state.get("name"), state.get("data"))})
+                        if path == "/api/train/delete":
+                            return self._json({"images": delete_train_image(app.root, cid, str(state.get("name") or ""))})
+                    args = lora_args(state, app.root, "prep" if path == "/api/lora/prep" else "train")
+                    job = app.start([("タグ付け" if path == "/api/lora/prep" else "学習", args)])
+                    return self._json({"id": job.id, "command": command_text(args)})
+                except UIError as e:
+                    return self._error(str(e))
+                except safety.SafetyError as e:
+                    return self._error(f"[安全チェック] {e}")
             if path in ("/api/yaml", "/api/yaml/restore"):
                 try:
                     with app.lock:

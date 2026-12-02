@@ -787,3 +787,39 @@ def test_ui_size(tmp_path):
     for bad in ("1344x700", "99999x768", "abc"):
         with pytest.raises(ui.UIError):
             ui.build_args({"character": "suu", "scene": "smile", "size": bad}, root)
+
+
+def test_ui_create_character_and_train_images(tmp_path):
+    import base64
+    from illustgen import ui
+    root = ui_root(tmp_path)
+    out = ui.create_character(root, "kagari", ui.template_yaml("kagari"))
+    assert out["id"] == "kagari" and (root / "characters/kagari/train").is_dir()
+    assert "kagari" in [c["id"] for c in ui.list_characters(root)]
+    for bad_id, text in (("kagari", ui.template_yaml("x")), ("Bad Name", ui.template_yaml("x")), ("../x", ui.template_yaml("x")),
+                         ("young", "name: young\nsource: original\nage: 15\n")):
+        with pytest.raises((ui.UIError, safety.SafetyError)):
+            ui.create_character(root, bad_id, text)
+    assert not (root / "characters/young").exists()           # 失敗したときはフォルダを残さない
+
+    buf = io.BytesIO()
+    Image.new("RGB", (32, 32), "red").save(buf, "PNG")
+    data = "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode()
+    assert ui.add_train_image(root, "kagari", "my pic!.png", data) == ["my_pic.png"]
+    assert ui.add_train_image(root, "kagari", "my pic!.png", data) == ["my_pic.png", "my_pic_1.png"]
+    with pytest.raises(ui.UIError):
+        ui.add_train_image(root, "kagari", "x.png", base64.b64encode(b"not an image").decode())
+    cam = png(tmp_path / "cam.jpg", exif_camera=True)
+    with pytest.raises(safety.SafetyError):
+        ui.add_train_image(root, "kagari", "cam.jpg", base64.b64encode(cam.read_bytes()).decode())
+    assert ui.list_train(root, "kagari") == ["my_pic.png", "my_pic_1.png"]
+    assert ui.delete_train_image(root, "kagari", "my_pic_1.png") == ["my_pic.png"]
+    with pytest.raises(ui.UIError):
+        ui.delete_train_image(root, "kagari", "../character.yaml")
+
+    assert ui.lora_args({"character": "kagari"}, root, "prep") == ["lora-prep", "-c", "characters/kagari", "--keep-hairstyle"]
+    with pytest.raises(ui.UIError):                            # タグ付けの前に学習はできない
+        ui.lora_args({"character": "kagari"}, root, "train")
+    (root / "characters/kagari/lora/dataset").mkdir(parents=True)
+    assert ui.lora_args({"character": "kagari", "dim": 8, "resolution": 896}, root, "train") == \
+        ["lora-train", "-c", "characters/kagari", "--dim", "8", "--resolution", "896"]
