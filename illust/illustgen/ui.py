@@ -126,6 +126,72 @@ def delete_my_preset(path: Path, name: str) -> list[dict]:
     return presets
 
 
+# --- キャラの YAML を画面で編集する ---------------------------------------------------
+YAML_MAX = 50_000
+BACKUP_KEEP = 20
+
+
+def char_dir(root: Path, cid: str) -> Path:
+    if not SAFE_NAME.match(cid or "") or cid in (".", ".."):
+        raise UIError("キャラの名前に使えない文字があります。")
+    d = root / "characters" / cid
+    if not (d / "character.yaml").is_file():
+        raise UIError(f"characters/{cid}/character.yaml がありません。")
+    return d
+
+
+def list_backups(d: Path) -> list[str]:
+    b = d / "backups"
+    return sorted((p.name for p in b.glob("character-*.yaml")), reverse=True) if b.is_dir() else []
+
+
+def read_yaml_text(root: Path, cid: str) -> dict:
+    d = char_dir(root, cid)
+    return {"text": (d / "character.yaml").read_text(encoding="utf-8"), "backups": list_backups(d)}
+
+
+def save_yaml_text(root: Path, cid: str, text: str) -> dict:
+    """書き方と安全チェックを通ったときだけ保存する。前の中身は backups/ に残す。"""
+    d = char_dir(root, cid)
+    text = str(text or "")
+    if not text.strip():
+        raise UIError("中身が空です。")
+    if len(text) > YAML_MAX:
+        raise UIError("長すぎます。")
+    if not text.endswith("\n"):
+        text += "\n"
+    tmp = d / ".character.check.yaml"
+    try:
+        tmp.write_text(text, encoding="utf-8")
+        try:
+            c = Character.load(tmp)
+        except ConfigFileError as e:
+            raise UIError(str(e).replace(str(tmp), "character.yaml")) from None
+        safety.check_character(c)
+        for ref in c.reference_images:
+            if not ref.exists():
+                raise UIError(f"reference_images の画像が見つかりません: {ref.name}")
+    finally:
+        tmp.unlink(missing_ok=True)
+    cur = d / "character.yaml"
+    old = cur.read_text(encoding="utf-8")
+    if old != text:
+        b = d / "backups"
+        b.mkdir(exist_ok=True)
+        (b / f"character-{time.strftime('%Y%m%d-%H%M%S')}.yaml").write_text(old, encoding="utf-8")
+        for extra in list_backups(d)[BACKUP_KEEP:]:
+            (b / extra).unlink(missing_ok=True)
+        cur.write_text(text, encoding="utf-8")
+    return {"text": text, "backups": list_backups(d)}
+
+
+def restore_yaml(root: Path, cid: str, backup: str) -> dict:
+    d = char_dir(root, cid)
+    if backup not in list_backups(d):
+        raise UIError("その保存の記録が見つかりません。")
+    return save_yaml_text(root, cid, (d / "backups" / backup).read_text(encoding="utf-8"))
+
+
 # --- コマンドを作る ---------------------------------------------------------------
 def fmt_tag(tag: str, w=1.0) -> str:
     tag = str(tag).strip().strip(",").strip()
@@ -460,6 +526,11 @@ def make_handler(app: App, allowed_hosts: set[str] | None):
                                    "loras": list_loras(app.root.parent / "ComfyUI" / "models" / "loras")})
             if path == "/api/tags":
                 return self._json({**load_tags(), "my_presets": load_my_presets(app.presets_path)})
+            if path == "/api/yaml":
+                try:
+                    return self._json(read_yaml_text(app.root, parse_qs(url.query).get("char", [""])[0]))
+                except UIError as e:
+                    return self._error(str(e))
             if path == "/api/recent":
                 cid = parse_qs(url.query).get("char", [""])[0]
                 return self._json({"runs": app.recent(cid)})
@@ -492,6 +563,19 @@ def make_handler(app: App, allowed_hosts: set[str] | None):
             except (ValueError, json.JSONDecodeError):
                 return self._error("送られた内容を読めません。")
             path = urlparse(self.path).path
+            if path in ("/api/yaml", "/api/yaml/restore"):
+                try:
+                    with app.lock:
+                        cid = str(state.get("character") or "")
+                        if path == "/api/yaml":
+                            out = save_yaml_text(app.root, cid, state.get("text"))
+                        else:
+                            out = restore_yaml(app.root, cid, str(state.get("backup") or ""))
+                except UIError as e:
+                    return self._error(str(e))
+                except safety.SafetyError as e:
+                    return self._error(f"[安全チェック] {e}")
+                return self._json(out)
             if path in ("/api/presets", "/api/presets/delete"):
                 try:
                     with app.lock:

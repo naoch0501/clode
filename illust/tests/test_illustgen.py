@@ -708,3 +708,26 @@ def test_ui_my_presets(tmp_path):
         ui.save_my_preset(path, {"ja": "x", "scene": "loli"})
     with pytest.raises(ui.UIError):
         ui.save_my_preset(path, {"ja": "", "scene": "smile"})
+
+
+def test_ui_yaml_editor(tmp_path):
+    from illustgen import ui
+    root = ui_root(tmp_path)
+    d = root / "characters/suu"
+    before = (d / "character.yaml").read_text()
+    got = ui.read_yaml_text(root, "suu")
+    assert got["text"] == before and got["backups"] == []
+    out = ui.save_yaml_text(root, "suu", "name: suu\nsource: original\nage: 22\nappearance: \"1girl, adult woman\"\n")
+    assert len(out["backups"]) == 1 and (d / "character.yaml").read_text().startswith("name: suu")
+    for bad in ("name: suu\nsource: original\nage: 16\n",            # 未成年
+                "name: suu\nsource: original\nage: 22\nappearance: \"loli\"\n",
+                "name: suu\nsource: original\nage: 22\nreference_images:[]\n"):   # 書き方の誤り
+        with pytest.raises((ui.UIError, safety.SafetyError)):
+            ui.save_yaml_text(root, "suu", bad)
+    assert (d / "character.yaml").read_text().startswith("name: suu\nsource")   # 失敗したときは書き換えない
+    assert not (d / ".character.check.yaml").exists()
+    back = ui.restore_yaml(root, "suu", out["backups"][0])
+    assert back["text"].rstrip("\n") == before.rstrip("\n")
+    for bad_id in ("../suu", "nobody"):
+        with pytest.raises(ui.UIError):
+            ui.read_yaml_text(root, bad_id)

@@ -123,6 +123,14 @@ details.paste select { max-width: 100%; min-width: 0; padding: 5px 8px; border: 
 .lightbox.open { display: flex; }
 .lightbox img { max-width: 100%; max-height: 80vh; border-radius: 8px; }
 .lightbox .bar { display: flex; gap: 8px; align-items: center; color: #fff; flex-wrap: wrap; justify-content: center; }
+.editor { position: fixed; inset: 0; background: rgba(0,0,0,.55); display: none; z-index: 25; padding: 16px; }
+.editor.open { display: flex; align-items: center; justify-content: center; }
+.editor .box { background: var(--panel); border-radius: 12px; width: min(900px, 100%); max-height: 100%; display: flex; flex-direction: column; gap: 8px; padding: 12px; }
+.editor h3 { margin: 0; font-size: 15px; }
+.editor .hint { font-size: 12px; color: var(--sub); }
+.editor textarea { flex: 1; min-height: 50vh; width: 100%; padding: 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); font: 13px/1.5 ui-monospace, Menlo, Consolas, monospace; resize: vertical; white-space: pre-wrap; word-break: break-word; overflow: auto; }
+.editor .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.editor select { padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); max-width: 100%; }
 .ghost { position: fixed; pointer-events: none; z-index: 30; opacity: .9; transform: translate(-50%, -60%); box-shadow: 0 6px 20px rgba(0,0,0,.25); }
 .toast { position: fixed; left: 50%; bottom: 90px; transform: translateX(-50%); background: var(--ink); color: var(--panel); padding: 8px 14px; border-radius: 8px; font-size: 13px; opacity: 0; transition: opacity .2s; pointer-events: none; z-index: 40; }
 .toast.show { opacity: 1; }
@@ -186,7 +194,8 @@ details.paste select { max-width: 100%; min-width: 0; padding: 5px 8px; border: 
 
   <section class="panel" id="settings">
     <h2>設定</h2>
-    <div class="field"><label for="character">キャラ</label><select id="character"></select></div>
+    <div class="field"><label for="character">キャラ</label><select id="character"></select>
+      <button class="btn" id="editYaml" style="justify-self:start">このキャラの設定(YAML)を編集</button></div>
     <div class="field"><label for="hairstyle">髪型</label><select id="hairstyle"></select></div>
     <div class="field"><label for="lora">キャラの LoRA</label><select id="lora"></select>
       <div class="range"><input type="range" id="loraStrength" min="0" max="1.5" step="0.05"><output id="loraOut"></output><button class="btn reset" data-reset="lora">標準</button></div></div>
@@ -226,6 +235,20 @@ details.paste select { max-width: 100%; min-width: 0; padding: 5px 8px; border: 
   </section>
 </main>
 
+<div class="editor" id="editor">
+  <div class="box">
+    <h3 id="edTitle">キャラの設定</h3>
+    <div class="hint">保存すると、書き方の誤りと安全チェックを確かめてから書き換えます。前の中身は backups/ に残ります。</div>
+    <textarea id="edText" spellcheck="false" autocapitalize="off" autocomplete="off"></textarea>
+    <div class="err" id="edErr"></div>
+    <div class="row">
+      <button class="btn primary" id="edSave">保存</button>
+      <button class="btn" id="edReload">読み直す</button>
+      <select id="edBackups"></select><button class="btn" id="edRestore">この時点に戻す</button>
+      <span style="flex:1"></span><button class="btn" id="edClose">閉じる</button>
+    </div>
+  </div>
+</div>
 <div class="lightbox" id="lightbox">
   <img alt="">
   <div class="bar"><span id="lbSeed"></span><button class="btn" id="lbUse">このシードで描き直す</button><button class="btn" id="lbClose">閉じる</button></div>
@@ -699,6 +722,48 @@ async function loadRecent() {
     }
   } catch {}
 }
+// --- キャラの YAML を編集する ------------------------------------------------------
+let edDirty = false;
+function edFill(j) {
+  $("#edText").value = j.text; edDirty = false; $("#edErr").textContent = "";
+  const sel = $("#edBackups");
+  sel.innerHTML = j.backups.length ? j.backups.map(b => {
+    const m = b.match(/character-(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})(\d{2})/);
+    return `<option value="${b}">${m ? `${m[2]}/${m[3]} ${m[4]}:${m[5]} の保存前` : b}</option>`;
+  }).join("") : `<option value="">(前の保存はまだありません)</option>`;
+  $("#edRestore").disabled = !j.backups.length;
+}
+async function openEditor() {
+  const id = $("#character").value; if (!id) return;
+  try { edFill(await api("/api/yaml?char=" + encodeURIComponent(id))); }
+  catch (e) { return toast(e.message); }
+  $("#edTitle").textContent = `${id} の設定(characters/${id}/character.yaml)`;
+  $("#editor").classList.add("open");
+}
+async function afterYamlSaved(msg) {
+  try { META = await api("/api/meta"); } catch {}
+  const keep = buildState();
+  fillSelects();
+  $("#hairstyle").value = keep.hairstyle || "";
+  applyDefaults(); changed(); toast(msg);
+}
+async function saveYaml() {
+  try {
+    edFill(await api("/api/yaml", { character: $("#character").value, text: $("#edText").value }));
+    await afterYamlSaved("保存しました(LoRA・画風・CFG の標準も読み直しました)");
+  } catch (e) { $("#edErr").textContent = e.message; }
+}
+async function restoreYaml() {
+  const b = $("#edBackups").value; if (!b) return;
+  if (!confirm("選んだ時点の中身に戻しますか？(今の中身も backups/ に残ります)")) return;
+  try { edFill(await api("/api/yaml/restore", { character: $("#character").value, backup: b })); await afterYamlSaved("戻しました"); }
+  catch (e) { $("#edErr").textContent = e.message; }
+}
+function closeEditor() {
+  if (edDirty && !confirm("保存していない変更があります。閉じますか？")) return;
+  $("#editor").classList.remove("open");
+}
+
 function openLightbox(rel, seed) {
   const lb = $("#lightbox"); $("img", lb).src = "/out/" + rel.split("/").map(encodeURIComponent).join("/");
   $("#lbSeed").textContent = seed ? "seed " + seed : ""; $("#lbUse").hidden = !seed;
@@ -748,6 +813,9 @@ async function init() {
     generate();
   };
   $("#pasteClear").onclick = () => { $("#pasteText").value = ""; };
+  $("#editYaml").onclick = openEditor; $("#edSave").onclick = saveYaml; $("#edRestore").onclick = restoreYaml;
+  $("#edReload").onclick = () => { if (!edDirty || confirm("変更を捨てて読み直しますか？")) { edDirty = false; openEditor(); } };
+  $("#edClose").onclick = closeEditor; $("#edText").addEventListener("input", () => { edDirty = true; });
   $("#copy").onclick = copyCommand; $("#generate").onclick = generate; $("#stop").onclick = stopJob;
   $("#lbClose").onclick = () => $("#lightbox").classList.remove("open");
   $("#lightbox").addEventListener("click", ev => { if (ev.target.id === "lightbox") ev.currentTarget.classList.remove("open"); });
