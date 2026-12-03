@@ -300,6 +300,28 @@ details.paste select { max-width: 100%; min-width: 0; padding: 5px 8px; border: 
     </div>
   </div>
 </div>
+<div class="editor" id="sitDlg">
+  <div class="box">
+    <h3>シチュエーションを登録</h3>
+    <div class="hint">シーン・服装・ネガティブだけを登録します。キャラ・LoRA・画風・CFG は登録しないので、使うときは選んだキャラの標準の設定で描きます。今の組み合わせ欄は変わりません。</div>
+    <input type="text" id="sitName" maxlength="40" placeholder="名前(例: しゃがみくぱぁ)" style="padding:8px;border:1px solid var(--line);border-radius:8px;background:var(--bg)">
+    <textarea id="sitText" style="min-height:30vh" placeholder="コマンド全体か、シーンのタグを貼り付け。&#10;例: python -m illustgen generate -c characters/uhi -r r18 -s &quot;solo, squatting, ...&quot; --negative &quot;...&quot;&#10;例: solo, squatting, spread legs, smile"></textarea>
+    <div class="row">
+      <label for="sitOutfit" style="font-size:13px">服装</label>
+      <select id="sitOutfit">
+        <option value="auto">自動(コマンドのとおり。タグだけなら標準衣装)</option>
+        <option value="default">そのキャラのいつもの服</option>
+        <option value="nude">全裸</option>
+      </select>
+    </div>
+    <div class="err" id="sitErr"></div>
+    <div class="row">
+      <button class="btn primary" id="sitSave">登録</button>
+      <button class="btn" id="sitSaveUse">登録して欄に入れる</button>
+      <span style="flex:1"></span><button class="btn" id="sitClose">閉じる</button>
+    </div>
+  </div>
+</div>
 <div class="lightbox" id="lightbox">
   <img alt="">
   <div class="bar"><span id="lbSeed"></span><button class="btn" id="lbUse">このシードで描き直す</button><button class="btn primary" id="lbHires">高解像度で描き直す</button><button class="btn" id="lbClose">閉じる</button></div>
@@ -379,12 +401,7 @@ function renderPresets() {
     const b = document.createElement("button"); b.className = "preset" + (p.mine ? " mine" : ""); b.textContent = (p.mine ? "★ " : "") + p.ja;
     b.onclick = () => {
       if ((S.scene.length || S.negative.length) && !confirm(`「${p.ja}」で今の欄を置きかえますか？`)) return;
-      S.scene = parseTags(p.scene); S.negative = parseTags(p.negative || "");
-      if (p.no_outfit) { S.outfitMode = "nude"; S.outfit = []; }
-      else if (p.outfit) { S.outfitMode = "custom"; S.outfit = parseTags(p.outfit); }
-      else { S.outfitMode = "default"; S.outfit = []; }
-      if (!$("#name").value) $("#name").value = p.ja;
-      changed(); toast(`「${p.ja}」を入れました`);
+      usePreset(p);
     };
     if (p.mine) {
       const w = document.createElement("span"); w.className = "mywrap";
@@ -397,10 +414,60 @@ function renderPresets() {
       w.append(b, d); box.appendChild(w);
     } else box.appendChild(b);
   }
+  const sit = document.createElement("button"); sit.className = "saveset"; sit.textContent = "＋ シチュエーションを登録";
+  sit.onclick = openSit; box.appendChild(sit);
   const save = document.createElement("button"); save.className = "saveset"; save.textContent = "＋ 今の内容をセットに登録";
   save.onclick = saveSet; box.appendChild(save);
   const imp = document.createElement("button"); imp.className = "saveset"; imp.textContent = "コマンドから読み込む";
   imp.onclick = openImport; box.appendChild(imp);
+}
+// セットを欄に入れる。LoRA・画風・CFG・髪型は、今のキャラの標準に戻す
+function usePreset(p) {
+  S.scene = parseTags(p.scene); S.negative = parseTags(p.negative || "");
+  if (p.no_outfit) { S.outfitMode = "nude"; S.outfit = []; }
+  else if (p.outfit) { S.outfitMode = "custom"; S.outfit = parseTags(p.outfit); }
+  else { S.outfitMode = "default"; S.outfit = []; }
+  applyDefaults();
+  $("#name").value = p.ja;
+  changed(); toast(`「${p.ja}」を入れました(${$("#character").value} の標準の設定)`);
+}
+// --- シチュエーションの登録(貼り付けから、今の欄を変えずに登録する) ---------------------
+function openSit() {
+  $("#sitErr").textContent = ""; $("#sitDlg").classList.add("open");
+  setTimeout(() => $("#sitName").focus(), 100);
+}
+function sitPreset() {
+  const name = $("#sitName").value.trim(), text = $("#sitText").value.trim(), mode = $("#sitOutfit").value;
+  if (!name) throw new Error("名前を入れてください");
+  if (!text) throw new Error("コマンドかタグを貼り付けてください");
+  let scene, negative = [], outfit = [], outfitMode = "default";
+  if (looksLikeCommand(text)) {
+    const r = parseCommand(text);
+    if (!r.scene) throw new Error("コマンドに -s のタグが見つかりませんでした");
+    scene = parseTags(r.scene); negative = parseTags(r.negative || "");
+    if (r.no_outfit) outfitMode = "nude";
+    else if (r.outfit) { outfitMode = "custom"; outfit = parseTags(r.outfit); }
+  } else {
+    scene = parseTags(text.replace(/\r?\n/g, ", "));
+  }
+  if (!scene.length) throw new Error("タグが見つかりませんでした");
+  if (mode === "default") { outfitMode = "default"; outfit = []; }
+  else if (mode === "nude") { outfitMode = "nude"; outfit = []; }
+  return { ja: name, scene, negative, outfit, outfit_mode: outfitMode };
+}
+async function saveSit(use) {
+  let body;
+  try { body = sitPreset(); } catch (e) { $("#sitErr").textContent = e.message; return; }
+  if ((TAGS.my_presets || []).some(p => p.ja === body.ja) && !confirm(`「${body.ja}」はもうあります。上書きしますか？`)) return;
+  try {
+    const j = await api("/api/presets", body);
+    TAGS.my_presets = j.my_presets; renderPresets();
+    $("#sitDlg").classList.remove("open"); $("#sitName").value = ""; $("#sitText").value = "";
+    if (use) {
+      if ((S.scene.length || S.negative.length) && !confirm(`「${body.ja}」で今の欄を置きかえますか？`)) { toast(`「${body.ja}」を登録しました`); return; }
+      usePreset(TAGS.my_presets.find(p => p.ja === body.ja));
+    } else toast(`「${body.ja}」を登録しました。★ のボタンから使えます`);
+  } catch (e) { $("#sitErr").textContent = e.message; }
 }
 // --- 貼り付けたコマンド(または prompt.txt の再実行用の行)からタグを読み込む ----------------
 function shellSplit(text) {
@@ -987,6 +1054,8 @@ async function init() {
     generate();
   };
   $("#pasteClear").onclick = () => { $("#pasteText").value = ""; };
+  $("#sitSave").onclick = () => saveSit(false); $("#sitSaveUse").onclick = () => saveSit(true);
+  $("#sitClose").onclick = () => $("#sitDlg").classList.remove("open");
   $("#editYaml").onclick = openEditor; $("#edSave").onclick = saveYaml; $("#edRestore").onclick = restoreYaml;
   $("#edReload").onclick = () => { if (!edDirty || confirm("変更を捨てて読み直しますか？")) { edDirty = false; openEditor(); } };
   $("#edClose").onclick = closeEditor; $("#edText").addEventListener("input", () => { edDirty = true; });
