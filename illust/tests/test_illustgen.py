@@ -844,3 +844,46 @@ def test_ui_compare_runs(tmp_path):
                 {"loras": ["suu_oc"], "strengths": ",".join(["0.5"] * 41)}):
         with pytest.raises(ui.UIError):
             ui.build_runs({**state, "compare": bad}, root)
+
+
+def test_school_uniform_only_in_general(tmp_path):
+    assert "school uniform" not in safety.forced_negative("general")
+    assert "school uniform" in safety.forced_negative("r18") and "loli" in safety.forced_negative("general")
+    server = HTTPServer(("127.0.0.1", 0), FakeComfy)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    cfg = __import__("yaml").safe_load((ROOT / "config.example.yaml").read_text())
+    cfg["comfyui"]["url"] = f"http://127.0.0.1:{server.server_port}"
+    cfg["output_dir"] = str(tmp_path / "out")
+    cfg["audit_log"] = str(tmp_path / "out/audit.jsonl")
+    cfg_path = tmp_path / "config.yaml"
+    cfg_path.write_text(json.dumps(cfg))
+    uni = write_char(tmp_path / "chars/uni", reference_images=[], general_only=True,
+                     outfit="school uniform, blazer, plaid skirt")
+    normal = write_char(tmp_path / "chars/normal", reference_images=[])
+    try:
+        main(["--config", str(cfg_path), "generate", "-c", str(uni), "-s", "standing, smile", "--seed", "1"])
+        wf = FakeComfy.received["prompt"]
+        assert "school uniform" in wf["6"]["inputs"]["text"] and "school uniform" not in wf["7"]["inputs"]["text"]
+        with pytest.raises(SystemExit, match="general_only"):
+            main(["--config", str(cfg_path), "generate", "-c", str(uni), "-s", "standing", "-r", "r18"])
+        with pytest.raises(SystemExit, match="R18 では使えない"):
+            main(["--config", str(cfg_path), "generate", "-c", str(normal), "-s", "standing", "-r", "r18",
+                  "--outfit", "serafuku, pleated skirt"])
+        main(["--config", str(cfg_path), "generate", "-c", str(normal), "-s", "standing", "-r", "r18", "--seed", "2"])
+        assert "school uniform" in FakeComfy.received["prompt"]["7"]["inputs"]["text"]
+    finally:
+        server.shutdown()
+
+
+def test_ui_blocks_general_only_in_r18(tmp_path):
+    from illustgen import ui
+    root = ui_root(tmp_path)
+    write_char(root / "characters/uni", reference_images=[], general_only=True, outfit="school uniform")
+    assert "-r" not in ui.build_args({"character": "uni", "scene": "smile", "rating": "general"}, root)
+    with pytest.raises(ui.UIError, match="general"):
+        ui.build_args({"character": "uni", "scene": "smile", "rating": "r18"}, root)
+    with pytest.raises(safety.SafetyError):
+        ui.build_args({"character": "suu", "scene": "smile", "rating": "r18", "outfit_mode": "custom",
+                       "outfit": "school uniform"}, root)
+    with pytest.raises(ui.UIError):        # 続けて描くキャラに general 専用が混ざっていても止める
+        ui.build_runs({"character": "suu", "also": ["uni"], "scene": "smile", "rating": "r18"}, root)

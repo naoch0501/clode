@@ -54,7 +54,7 @@ def list_characters(root: Path = ROOT) -> list[dict]:
             item.update({
                 "name": c.name, "lora": c.lora, "style": Path(c.style).name if c.style else "",
                 "style_strength": c.style_strength, "cfg": c.cfg, "outfit": c.outfit,
-                "hairstyles": list(c.hairstyles),
+                "hairstyles": list(c.hairstyles), "general_only": c.general_only,
             })
         except (ConfigFileError, safety.SafetyError, OSError, ValueError) as e:
             item["error"] = str(e)
@@ -367,6 +367,9 @@ def build_args(state: dict, root: Path = ROOT, cid: str | None = None, main: boo
     safety.check_prompt(scene, "シーン")
     args = ["generate", "-c", f"characters/{cid}"]
     if state.get("rating", "r18") == "r18":
+        if char.get("general_only"):
+            raise UIError(f"{cid} は general 専用のキャラ(general_only: true)なので、R18 では描けません。R18 のチェックを外してください。")
+        safety.check_r18(None, {"シーン": scene, "服装": join_tags(state.get("outfit")) if state.get("outfit_mode") == "custom" else ""})
         args += ["-r", "r18"]
     count = _num(state.get("count"), 1, 500, int, "枚数")
     if count:

@@ -55,6 +55,7 @@ class Character:
     negative: str = ""                   # このキャラだけに毎回入れるネガティブ
     hair: str = ""                       # 基本の髪型（appearance とは別に書ける）
     hairstyles: dict = field(default_factory=dict)  # 切り替え用の髪型 {名前: タグ}
+    general_only: bool = False           # true なら R18 では描けない（制服などの general 専用キャラ）
 
     @classmethod
     def load(cls, path: str | Path) -> "Character":
@@ -98,6 +99,7 @@ class Character:
             negative=str(data.get("negative") or ""),
             hair=str(data.get("hair") or ""),
             hairstyles={str(k): str(v) for k, v in (data.get("hairstyles") or {}).items()},
+            general_only=bool(data.get("general_only", False)),
         )
 
     def use_hairstyle(self, name: str) -> None:

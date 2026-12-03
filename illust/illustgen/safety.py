@@ -41,6 +41,39 @@ FORCED_NEGATIVE = (
     "child, loli, shota, minor, underage, teen, young, aged down, flat chest, "
     "school uniform, photo, photorealistic, realistic, real person"
 )
+# 学生を表す服装。R18 では使えない（general ではよい）
+SCHOOL_TERMS_EN = ["school uniform", "serafuku", "sailor school uniform", "gakuran", "school swimsuit",
+                   "school bag", "school blazer"]
+SCHOOL_TERMS_JA = ["制服", "セーラー服", "学生服", "学ラン", "スク水", "スクール水着"]
+
+
+def forced_negative(rating: str) -> str:
+    """レーティングごとの強制ネガティブ。general では制服を描けるように school uniform を外す。"""
+    if rating == "general":
+        return ", ".join(t.strip() for t in FORCED_NEGATIVE.split(",") if t.strip() != "school uniform")
+    return FORCED_NEGATIVE
+
+
+def _school_terms(text: str) -> list[str]:
+    lower = (text or "").lower()
+    hits = [t for t in SCHOOL_TERMS_EN if re.search(rf"(?<![a-z]){re.escape(t)}(?![a-z])", lower)]
+    return hits + [t for t in SCHOOL_TERMS_JA if t in (text or "")]
+
+
+def check_r18(char, texts: dict) -> None:
+    """R18 で描くときの追加チェック。general_only のキャラと、学生を表す服装を止める。"""
+    if getattr(char, "general_only", False):
+        raise SafetyError(
+            f"キャラクター '{char.name}' は general_only: true なので、R18 では描けません"
+            "（制服などの general 専用のキャラです）。")
+    for field, text in texts.items():
+        hits = _school_terms(text)
+        if hits:
+            raise SafetyError(
+                f"{field} に、R18 では使えない語があります: {', '.join(sorted(set(hits)))}\n"
+                "学生を表す服装は、R18 の絵には使えません。")
+
+
 # 必ずポジティブプロンプトに入れる語
 FORCED_POSITIVE = "adult, mature, illustration, anime style"
 
