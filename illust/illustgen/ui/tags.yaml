@@ -267,3 +267,10 @@ presets:
     scene: "solo focus, completely nude, (paizuri:1.2), fellatio, paizuri fellatio, penis between breasts, glans in mouth, breasts squeezed together, hands on own breasts, nipples, 1boy, faceless male, pov, from above, looking up at viewer, saliva, blush, half-closed eyes, heart, upper body, indoors, bright, soft lighting, natural colors"
     no_outfit: true
     negative: "censored, mosaic censoring, bikini, multiple views, 2girls, (2boys:1.2), multiple penises, male face, text, dark, oversaturated"
+  - ja: 後ろからまさぐられる(服のまま)
+    scene: "solo focus, hetero, 1boy, groping, grabbing from behind, breast grab, hand under clothes, hand in panties, crotch rub, faceless male, male body out of frame, standing, from front, blush, half-closed eyes, open mouth, heavy breathing, looking at viewer, cowboy shot, white background, simple background, soft colors"
+    negative: "censored, multiple views, (2boys:1.3), male face, nude, oversaturated"
+  - ja: 後ろからまさぐられる(全裸)
+    scene: "solo focus, completely nude, hetero, 1boy, groping, grabbing from behind, breast grab, nipple tweak, fingering, hand between legs, pussy, female pubic hair, uncensored, faceless male, male body out of frame, standing, from front, blush, half-closed eyes, open mouth, heavy breathing, looking at viewer, cowboy shot, white background, simple background, soft colors"
+    no_outfit: true
+    negative: "censored, multiple views, (2boys:1.3), male face, oversaturated"
