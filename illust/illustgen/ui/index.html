@@ -691,10 +691,6 @@ function loadLocal(id) {
     if (v.avoid != null) $("#avoidOutfit").checked = v.avoid;
     for (const i of $$("#also input")) i.checked = (v.also || []).includes(i.value);
   }
-  const ch = currentChar();
-  const only = !!(ch && ch.general_only);
-  $("#r18").disabled = only;
-  if (only) $("#r18").checked = false;   // general 専用のキャラは R18 にできない
 }
 
 // --- コマンドと生成 -------------------------------------------------------

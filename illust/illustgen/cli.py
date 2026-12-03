@@ -107,14 +107,11 @@ def cmd_generate(args, cfg) -> None:
     elif args.outfit is not None:
         safety.check_prompt(args.outfit, "outfit")
         char.outfit = args.outfit
-    if args.rating == "r18":
-        safety.check_r18(char, {"scene": args.scene, "outfit": char.outfit, "appearance": char.appearance,
-                                "hair": char.hair})
     positive = join(d["quality_positive"], rating.get("positive", ""), safety.FORCED_POSITIVE,
                     char.prompt_fragment(), args.scene)
     if has_other_people(args.scene):
         positive = drop_solo(positive)
-    negative = join(safety.forced_negative(args.rating), d["negative"], rating.get("negative", ""), char.negative,
+    negative = join(safety.FORCED_NEGATIVE, d["negative"], rating.get("negative", ""), char.negative,
                     args.negative or "")
 
     refs = char.reference_images[:1] if not args.no_reference else []
@@ -238,10 +235,6 @@ def cmd_duo(args, cfg) -> None:
         chars.append((spec, c, extra or ""))
     safety.check_prompt(args.scene, "scene")
     (spec_a, a, extra_a), (spec_b, b, extra_b) = chars
-    if args.rating == "r18":
-        for c, extra in ((a, extra_a), (b, extra_b)):
-            safety.check_r18(c, {"scene": f"{args.scene}, {extra}", "outfit": c.outfit,
-                                 "appearance": c.appearance, "hair": c.hair})
 
     d = {**cfg["defaults"], "width": 1216, "height": 832}
     if a.cfg is not None:
@@ -278,7 +271,7 @@ def cmd_duo(args, cfg) -> None:
     region_b = join("1girl", tags(b), extra_b)
     refine_a = join(head, own_trigger(a), "1girl", tags(a), args.scene, extra_a)
     refine_b = join(head, own_trigger(b), "1girl", tags(b), args.scene, extra_b)
-    negative = join(safety.forced_negative(args.rating), d["negative"], rating.get("negative", ""), a.negative, b.negative,
+    negative = join(safety.FORCED_NEGATIVE, d["negative"], rating.get("negative", ""), a.negative, b.negative,
                     args.negative or "")
 
     pair = f"{Path(spec_a).name}_{Path(spec_b).name}"
