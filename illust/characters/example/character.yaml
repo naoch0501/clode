@@ -33,6 +33,11 @@ lora: []
 #   ponytail: "long hair, high ponytail, bangs"
 #   bob: "short hair, bob cut, bangs"
 
+# 服装を切り替えたい場合（省略可）: 生成時に --outfit-preset bunny のように選ぶ。UI ではボタンで選べる
+# outfits:
+#   bunny: "playboy bunny, black leotard, rabbit ears, fishnet pantyhose"
+#   towel: "naked towel, white towel"
+
 # 服をトリガーワードで覚えさせる場合（省略可。README の 5 章）:
 # train/<トリガーワード>/ にその服の画像を入れ、その服の特徴のタグをここに書く（学習データから外れる）
 # outfit_triggers:

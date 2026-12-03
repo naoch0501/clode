@@ -102,6 +102,9 @@ def cmd_generate(args, cfg) -> None:
         char.lora = [*char.lora, {"name": fname, "strength": strength, "trigger": trig}]
     if args.hairstyle:
         char.use_hairstyle(args.hairstyle)
+    if args.outfit_preset:
+        char.use_outfit(args.outfit_preset)
+        safety.check_prompt(char.outfit, "outfit")
     if args.no_outfit:
         char.outfit = ""
     elif args.outfit is not None:
@@ -217,13 +220,16 @@ def parse_lora_specs(specs: list[str]) -> list[dict]:
 def cmd_duo(args, cfg) -> None:
     """2 人を 1 枚に描く。構図 → 左の人（A の LoRA）→ 右の人（B の LoRA）の順に描く。"""
     chars = []
-    for spec, outfit, extra, lora_spec, hairstyle in (
-            (args.char_a, args.outfit_a, args.scene_a, args.lora_a, args.hairstyle_a),
-            (args.char_b, args.outfit_b, args.scene_b, args.lora_b, args.hairstyle_b)):
+    for spec, outfit, extra, lora_spec, hairstyle, preset in (
+            (args.char_a, args.outfit_a, args.scene_a, args.lora_a, args.hairstyle_a, args.outfit_preset_a),
+            (args.char_b, args.outfit_b, args.scene_b, args.lora_b, args.hairstyle_b, args.outfit_preset_b)):
         c = Character.load(spec)
         safety.check_character(c)
         if hairstyle:
             c.use_hairstyle(hairstyle)
+        if preset:
+            c.use_outfit(preset)
+            safety.check_prompt(c.outfit, "outfit")
         if args.no_outfit:
             c.outfit = ""
         elif outfit is not None:
@@ -466,6 +472,7 @@ def main(argv=None) -> None:
     p.add_argument("--style-file", help="画風 LoRA のファイル名（途中経過と比べるとき。例: mystyle_style-000006）")
     p.add_argument("--hairstyle", help="character.yaml の hairstyles から髪型を選ぶ（例: --hairstyle ponytail）")
     p.add_argument("--outfit", help="この回だけ服装タグを差し替える（character.yaml の outfit の代わり）")
+    p.add_argument("--outfit-preset", help="character.yaml の outfits から服装を選ぶ（例: --outfit-preset bunny）")
     p.add_argument("--no-outfit", action="store_true", help="この回は服装タグを入れない")
     p.add_argument("--lora", action="append", metavar="名前[:強さ]",
                    help="この回だけ使う LoRA（複数可）。例: --lora meto_oc-000006:0.9")
@@ -492,6 +499,8 @@ def main(argv=None) -> None:
     p.add_argument("--no-outfit", action="store_true", help="2 人とも服装タグを入れない")
     p.add_argument("--hairstyle-a", help="左の人の髪型（character.yaml の hairstyles から）")
     p.add_argument("--hairstyle-b", help="右の人の髪型")
+    p.add_argument("--outfit-preset-a", help="左の人の服装（character.yaml の outfits から）")
+    p.add_argument("--outfit-preset-b", help="右の人の服装（character.yaml の outfits から）")
     p.add_argument("--lora-a", action="append", metavar="名前[:強さ]", help="左の人の LoRA（character.yaml の代わり）")
     p.add_argument("--lora-b", action="append", metavar="名前[:強さ]", help="右の人の LoRA")
     p.add_argument("--refine", type=float, default=0.55,

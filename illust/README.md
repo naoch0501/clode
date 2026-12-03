@@ -169,6 +169,18 @@ hairstyles:
 キャラ LoRA は、作るときに髪型のタグも消すと髪型まで覚えてしまい、あとから変えにくくなります。
 髪型を変えたいキャラは **`lora-prep --keep-hairstyle`** で、髪型(長さ・形)のタグを残して学習してください。
 
+### 服装を切り替える
+`character.yaml` の `outfits:` に、名前と服装のタグを書きます。いつもの服は今までどおり `outfit:` に書きます。
+```yaml
+outfit: "orange hoodie, white shirt, red necktie, pleated skirt"
+outfits:
+  bunny: "playboy bunny, black leotard, rabbit ears, fishnet pantyhose"
+  towel: "naked towel, white towel"
+```
+生成時に `--outfit-preset bunny` で選びます(duo では `--outfit-preset-a` / `--outfit-preset-b`)。
+UI では、服装の欄に `outfits` の名前のボタン(👗)が並ぶので、押すだけで切り替わります。
+「続けて描く」のほかのキャラにその名前の服がないときは、そのキャラのいつもの服で描きます。セットにも服の名前ごと登録できます。
+
 ### 服をトリガーワードで覚えさせる
 タグでは描けない、そのキャラだけの服は、服ごとのトリガーワードで覚えさせられます。
 1. `train/` の中に、トリガーワードの名前でフォルダを作り、その服を着た画像を入れる(10 枚以上)

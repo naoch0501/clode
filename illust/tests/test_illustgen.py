@@ -486,6 +486,40 @@ def test_hairstyle_switch(tmp_path):
         main(["--config", str(cfg_path), "generate", "-c", str(char), "-s", "smile", "--hairstyle", "bob"])
 
 
+def test_outfit_preset_switch(tmp_path):
+    server, cfg_path = _duo_env(tmp_path)
+    char = write_char(tmp_path / "chars/nose", outfit="orange hoodie",
+                      outfits={"bunny": "playboy bunny, rabbit ears"}, reference_images=[])
+    try:
+        main(["--config", str(cfg_path), "generate", "-c", str(char), "-s", "smile", "--outfit-preset", "bunny"])
+        text = FakeComfy.received["prompt"]["6"]["inputs"]["text"]
+        assert "playboy bunny" in text and "orange hoodie" not in text
+    finally:
+        server.shutdown()
+    with pytest.raises(SystemExit, match="使える服装: bunny"):
+        main(["--config", str(cfg_path), "generate", "-c", str(char), "-s", "smile", "--outfit-preset", "maid"])
+    bad = write_char(tmp_path / "chars/y", outfits={"bad": "school uniform, schoolgirl"}, reference_images=[])
+    with pytest.raises(SystemExit, match="服装 bad"):
+        main(["--config", str(ROOT / "config.example.yaml"), "check", "-c", str(bad)])
+
+
+def test_ui_outfit_preset(tmp_path):
+    from illustgen import ui
+    root = ui_root(tmp_path)
+    write_char(root / "characters/suu", reference_images=[], outfit="succubus, black wings",
+               outfits={"bunny": "playboy bunny, black wings"})
+    write_char(root / "characters/ren", reference_images=[], outfit="maid")
+    state = {"character": "suu", "scene": "sitting", "outfit_mode": "preset", "outfit_preset": "bunny", "also": ["ren"]}
+    args = ui.build_args(state, root)
+    pairs = dict(zip(args, args[1:]))
+    assert pairs["--outfit-preset"] == "bunny" and pairs["--negative"] == "succubus"  # 同じタグは外さない
+    runs = ui.build_runs(state, root)
+    other = dict(runs)["ren"]
+    assert "--outfit-preset" not in other and "--negative" not in other   # ren には bunny がないのでいつもの服
+    with pytest.raises(ui.UIError):
+        ui.build_args({**state, "outfit_preset": "maid"}, root)
+
+
 def test_hairstyle_safety(tmp_path):
     char = write_char(tmp_path / "chars/x", hairstyles={"bad": "twintails, loli"}, reference_images=[])
     with pytest.raises(SystemExit, match="髪型 bad"):

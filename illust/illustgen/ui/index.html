@@ -42,6 +42,10 @@ section.panel h2 { font-size: 14px; margin: 0 0 8px; color: var(--sub); font-wei
 .pchip .ja { font-size: 14px; font-weight: 600; line-height: 1.3; }
 .pchip .en { font-size: 11px; color: var(--sub); line-height: 1.2; }
 .pchip.neg { box-shadow: inset 3px 0 0 var(--neg); }
+.outfit-list { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 2px; }
+.outfit-list:empty { display: none; }
+.outfit-list button { border: 1px solid var(--line); background: transparent; color: inherit; border-radius: 8px; padding: 4px 10px; cursor: pointer; font-size: 13px; }
+.outfit-list button[aria-pressed=true] { border-color: var(--accent); background: var(--accent); color: #fff; }
 .presets { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; padding-top: 10px; border-top: 1px dashed var(--line); }
 .preset { border: 1px solid var(--accent); color: var(--accent); background: transparent; border-radius: 8px; padding: 4px 10px; cursor: pointer; font-size: 13px; }
 .preset.mine { border-style: dashed; }
@@ -184,6 +188,7 @@ details.paste select { max-width: 100%; min-width: 0; padding: 5px 8px; border: 
       <div class="zone-head"><span class="title">服装</span>
         <div class="seg" id="outfitMode"><button data-mode="default">標準衣装</button><button data-mode="custom">指定</button><button data-mode="nude">全裸</button></div>
         <span class="spacer"></span><button class="btn clear" data-zone="outfit">空にする</button></div>
+      <div class="outfit-list" id="outfitList"></div>
       <div class="outfit-note" id="outfitNote"></div>
       <div class="chips"></div>
       <div class="addrow"><input placeholder="服装のタグを追加"><button>追加</button></div>
@@ -340,7 +345,7 @@ let META = { characters: [], styles: [], loras: [] };
 let TAGS = { categories: [], presets: [] };
 const JA = new Map(), JA_NEG = new Map();   // tag -> 日本語(ネガティブ欄は別の言い方)
 const label = (zone, tag) => (zone === "negative" && JA_NEG.get(tag.toLowerCase())) || JA.get(tag.toLowerCase()) || JA_NEG.get(tag.toLowerCase());
-const S = { scene: [], outfit: [], negative: [], outfitMode: "default" };
+const S = { scene: [], outfit: [], negative: [], outfitMode: "default", outfitPreset: "" };
 let activeZone = "scene", currentTab = null, jobId = null, pollTimer = null;
 
 function toast(msg) { const t = $("#toast"); t.textContent = msg; t.classList.add("show"); clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove("show"), 1800); }
@@ -424,7 +429,9 @@ function renderPresets() {
 // セットを欄に入れる。LoRA・画風・CFG・髪型は、今のキャラの標準に戻す
 function usePreset(p) {
   S.scene = parseTags(p.scene); S.negative = parseTags(p.negative || "");
+  S.outfitPreset = "";
   if (p.no_outfit) { S.outfitMode = "nude"; S.outfit = []; }
+  else if (p.outfit_preset) { S.outfitMode = "preset"; S.outfitPreset = p.outfit_preset; S.outfit = []; }  // ないキャラでは標準衣装に戻る
   else if (p.outfit) { S.outfitMode = "custom"; S.outfit = parseTags(p.outfit); }
   else { S.outfitMode = "default"; S.outfit = []; }
   applyDefaults();
@@ -440,12 +447,13 @@ function sitPreset() {
   const name = $("#sitName").value.trim(), text = $("#sitText").value.trim(), mode = $("#sitOutfit").value;
   if (!name) throw new Error("名前を入れてください");
   if (!text) throw new Error("コマンドかタグを貼り付けてください");
-  let scene, negative = [], outfit = [], outfitMode = "default";
+  let scene, negative = [], outfit = [], outfitMode = "default", r = {};
   if (looksLikeCommand(text)) {
-    const r = parseCommand(text);
+    r = parseCommand(text);
     if (!r.scene) throw new Error("コマンドに -s のタグが見つかりませんでした");
     scene = parseTags(r.scene); negative = parseTags(r.negative || "");
     if (r.no_outfit) outfitMode = "nude";
+    else if (r.outfit_preset) outfitMode = "preset";
     else if (r.outfit) { outfitMode = "custom"; outfit = parseTags(r.outfit); }
   } else {
     scene = parseTags(text.replace(/\r?\n/g, ", "));
@@ -453,7 +461,7 @@ function sitPreset() {
   if (!scene.length) throw new Error("タグが見つかりませんでした");
   if (mode === "default") { outfitMode = "default"; outfit = []; }
   else if (mode === "nude") { outfitMode = "nude"; outfit = []; }
-  return { ja: name, scene, negative, outfit, outfit_mode: outfitMode };
+  return { ja: name, scene, negative, outfit, outfit_mode: outfitMode, outfit_preset: outfitMode === "preset" ? r.outfit_preset : "" };
 }
 async function saveSit(use) {
   let body;
@@ -490,6 +498,7 @@ function parseCommand(text) {
     const k = a[i], v = a[i + 1];
     if (k === "-s" || k === "--scene") { r.scene = v; i++; }
     else if (k === "--outfit") { r.outfit = v; i++; }
+    else if (k === "--outfit-preset") { r.outfit_preset = v; i++; }
     else if (k === "--negative") { r.negative = v; i++; }
     else if (k === "--no-outfit") r.no_outfit = true;
     else if (k === "--name") { r.name = v; i++; }
@@ -547,7 +556,9 @@ function applyCommand(text, noConfirm) {
     $("#character").value = r.character; loadLocal(r.character); loadRecent();
   }
   S.scene = parseTags(r.scene); S.negative = parseTags(r.negative || "");
+  S.outfitPreset = "";
   if (r.no_outfit) { S.outfitMode = "nude"; S.outfit = []; }
+  else if (r.outfit_preset) { S.outfitMode = "preset"; S.outfitPreset = r.outfit_preset; S.outfit = []; }
   else if (r.outfit) { S.outfitMode = "custom"; S.outfit = parseTags(r.outfit); }
   else { S.outfitMode = "default"; S.outfit = []; }
   if (r.name) $("#name").value = r.name;
@@ -570,7 +581,7 @@ async function saveSet() {
   const name = (prompt("セットの名前(同じ名前があれば上書きします)", $("#name").value || "") || "").trim();
   if (!name) return;
   try {
-    const j = await api("/api/presets", { ja: name, scene: S.scene, outfit: S.outfit, negative: S.negative, outfit_mode: S.outfitMode });
+    const j = await api("/api/presets", { ja: name, scene: S.scene, outfit: S.outfit, negative: S.negative, outfit_mode: S.outfitMode, outfit_preset: S.outfitPreset });
     TAGS.my_presets = j.my_presets; renderPresets(); toast(`「${name}」を登録しました`);
   } catch (e) { toast(e.message); $("#err").textContent = e.message; }
 }
@@ -609,12 +620,22 @@ function renderZones() {
       box.appendChild(el);
     });
   }
+  const ch = currentChar(), outfits = (ch && ch.outfits) || {};
+  if (S.outfitMode === "preset" && !(S.outfitPreset in outfits)) { S.outfitMode = "default"; S.outfitPreset = ""; }
   for (const b of $$("#outfitMode button")) b.setAttribute("aria-pressed", String(b.dataset.mode === S.outfitMode));
-  const ch = currentChar();
+  // character.yaml の outfits を、切り替えボタンとして並べる
+  const list = $("#outfitList"); list.innerHTML = "";
+  for (const name of Object.keys(outfits)) {
+    const b = document.createElement("button"); b.textContent = "👗 " + name; b.title = outfits[name];
+    b.setAttribute("aria-pressed", String(S.outfitMode === "preset" && S.outfitPreset === name));
+    b.onclick = () => { S.outfitMode = "preset"; S.outfitPreset = name; S.outfit = []; changed(); };
+    list.appendChild(b);
+  }
   const note = $("#outfitNote");
   note.textContent = S.outfitMode === "default" ? `キャラの標準の服を使います: ${ch && ch.outfit ? ch.outfit : "(なし)"}`
+    : S.outfitMode === "preset" ? `「${S.outfitPreset}」の服: ${outfits[S.outfitPreset]}(--outfit-preset ${S.outfitPreset})`
     : S.outfitMode === "nude" ? "服を着せません(--no-outfit)。" : "";
-  $(".chips", $(".zone[data-zone=outfit]")).hidden = S.outfitMode === "nude";
+  $(".chips", $(".zone[data-zone=outfit]")).hidden = S.outfitMode === "nude" || S.outfitMode === "preset";
 }
 
 // --- ドラッグ(マウスとタッチ) -------------------------------------------
@@ -723,7 +744,7 @@ function buildState() {
   const loraName = loraSel || (Math.abs(ls - d.loraStrength) > 1e-6 && d.lora ? d.lora : "");
   return {
     character: $("#character").value, rating: $("#r18").checked ? "r18" : "general",
-    scene: S.scene, outfit: S.outfit, negative: S.negative, outfit_mode: S.outfitMode,
+    scene: S.scene, outfit: S.outfit, negative: S.negative, outfit_mode: S.outfitMode, outfit_preset: S.outfitPreset,
     hairstyle: $("#hairstyle").value,
     lora: loraName || null, lora_strength: loraName ? ls : null,
     style: styleSel || null,

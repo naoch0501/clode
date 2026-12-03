@@ -55,6 +55,7 @@ class Character:
     negative: str = ""                   # このキャラだけに毎回入れるネガティブ
     hair: str = ""                       # 基本の髪型（appearance とは別に書ける）
     hairstyles: dict = field(default_factory=dict)  # 切り替え用の髪型 {名前: タグ}
+    outfits: dict = field(default_factory=dict)  # 切り替え用の服装 {名前: タグ}
     outfit_triggers: dict = field(default_factory=dict)  # 服のトリガーワード {トリガー: 学習で外すタグ}
 
     @classmethod
@@ -99,6 +100,7 @@ class Character:
             negative=str(data.get("negative") or ""),
             hair=str(data.get("hair") or ""),
             hairstyles={str(k): str(v) for k, v in (data.get("hairstyles") or {}).items()},
+            outfits={str(k): str(v or "") for k, v in (data.get("outfits") or {}).items()},
             outfit_triggers={str(k): str(v or "") for k, v in (data.get("outfit_triggers") or {}).items()},
         )
 
@@ -107,6 +109,12 @@ class Character:
             names = ", ".join(self.hairstyles) or "（character.yaml に hairstyles がありません）"
             raise ConfigFileError(f"髪型 '{name}' がありません。使える髪型: {names}")
         self.hair = self.hairstyles[name]
+
+    def use_outfit(self, name: str) -> None:
+        if name not in self.outfits:
+            names = ", ".join(self.outfits) or "（character.yaml に outfits がありません）"
+            raise ConfigFileError(f"服装 '{name}' がありません。使える服装: {names}")
+        self.outfit = self.outfits[name]
 
     def prompt_fragment(self) -> str:
         own = self.trigger and any(not e.get("trigger") for e in self.lora)

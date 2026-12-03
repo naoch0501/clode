@@ -54,7 +54,7 @@ def list_characters(root: Path = ROOT) -> list[dict]:
             item.update({
                 "name": c.name, "lora": c.lora, "style": Path(c.style).name if c.style else "",
                 "style_strength": c.style_strength, "cfg": c.cfg, "outfit": c.outfit,
-                "hairstyles": list(c.hairstyles),
+                "hairstyles": list(c.hairstyles), "outfits": c.outfits,
             })
         except (ConfigFileError, safety.SafetyError, OSError, ValueError) as e:
             item["error"] = str(e)
@@ -116,6 +116,8 @@ def save_my_preset(path: Path, state: dict) -> list[dict]:
         safety.check_prompt(outfit, "服装")
         if outfit:
             item["outfit"] = outfit
+    elif mode == "preset" and state.get("outfit_preset"):
+        item["outfit_preset"] = str(state["outfit_preset"])   # キャラの outfits の名前。ないキャラではいつもの服
     presets = [p for p in load_my_presets(path) if p["ja"] != name]   # 同じ名前は上書き
     presets.append(item)
     path.write_text(yaml.safe_dump(presets, allow_unicode=True, sort_keys=False), encoding="utf-8")
@@ -208,6 +210,7 @@ appearance: "1girl, solo, adult woman, (mature female:1.2), adult proportions, a
 hair: "long hair, bangs"
 hairstyles: {{}}
 outfit: "(いつもの服のタグ)"
+outfits: {{}}
 reference_images: []
 reference_weight: 0.6
 lora: []
@@ -380,6 +383,15 @@ def build_args(state: dict, root: Path = ROOT, cid: str | None = None, main: boo
         if outfit:
             safety.check_prompt(outfit, "服装")
             args += ["--outfit", outfit]
+    elif mode == "preset":
+        # character.yaml の outfits から選ぶ。続けて描くほかのキャラにその服がなければ、いつもの服で描く
+        preset = str(state.get("outfit_preset") or "")
+        if preset in (char.get("outfits") or {}):
+            args += ["--outfit-preset", preset]
+        elif main:
+            raise UIError(f"服装 '{preset}' は {cid} の outfits にありません。")
+        else:
+            mode = "default"
 
     hair = (state.get("hairstyle") or "") if main else ""
     if hair:
@@ -424,9 +436,11 @@ def build_args(state: dict, root: Path = ROOT, cid: str | None = None, main: boo
         args += ["--hires", f"{hires:g}"]
     args += ["-s", scene]
     negative = join_tags(state.get("negative"))
-    if state.get("avoid_own_outfit", True) and mode in ("nude", "custom") and char.get("outfit"):
+    if state.get("avoid_own_outfit", True) and mode in ("nude", "custom", "preset") and char.get("outfit"):
         # 服を替えたときは、そのキャラの普段の服が混ざらないようにネガティブに入れる
-        keep = {_plain(t) for t in join_tags(state.get("outfit")).split(",")} if mode == "custom" else set()
+        worn = join_tags(state.get("outfit")) if mode == "custom" else \
+            str((char.get("outfits") or {}).get(state.get("outfit_preset"), "")) if mode == "preset" else ""
+        keep = {_plain(t) for t in worn.split(",")}
         have = {_plain(t) for t in negative.split(",")}
         own = [_plain(t) for t in str(char["outfit"]).split(",")]
         own = [t for t in own if t and t not in keep and t not in have]

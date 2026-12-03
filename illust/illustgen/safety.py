@@ -87,6 +87,8 @@ def check_character(char) -> None:
         check_prompt(str(getattr(char, field) or ""), f"キャラクター '{char.name}' の {field}")
     for name, tags in (getattr(char, "hairstyles", None) or {}).items():
         check_prompt(tags, f"キャラクター '{char.name}' の髪型 {name}")
+    for name, tags in (getattr(char, "outfits", None) or {}).items():
+        check_prompt(tags, f"キャラクター '{char.name}' の服装 {name}")
 
 
 def check_reference_image(path: Path) -> None:
