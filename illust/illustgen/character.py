@@ -55,6 +55,7 @@ class Character:
     negative: str = ""                   # このキャラだけに毎回入れるネガティブ
     hair: str = ""                       # 基本の髪型（appearance とは別に書ける）
     hairstyles: dict = field(default_factory=dict)  # 切り替え用の髪型 {名前: タグ}
+    outfit_triggers: dict = field(default_factory=dict)  # 服のトリガーワード {トリガー: 学習で外すタグ}
 
     @classmethod
     def load(cls, path: str | Path) -> "Character":
@@ -98,6 +99,7 @@ class Character:
             negative=str(data.get("negative") or ""),
             hair=str(data.get("hair") or ""),
             hairstyles={str(k): str(v) for k, v in (data.get("hairstyles") or {}).items()},
+            outfit_triggers={str(k): str(v or "") for k, v in (data.get("outfit_triggers") or {}).items()},
         )
 
     def use_hairstyle(self, name: str) -> None:

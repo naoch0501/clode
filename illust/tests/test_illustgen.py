@@ -188,6 +188,20 @@ def test_build_caption_prunes_intrinsic_tags():
     assert cap == "meto_oc, 1girl, solo, smile, black shorts, white background"
 
 
+def test_prepare_outfit_trigger_subfolder(tmp_path):
+    d = write_char(tmp_path / "chars/meto", outfit_triggers={"meto_bunny": "playboy bunny, rabbit ears"})
+    (d / "train" / "meto_bunny").mkdir(parents=True)
+    png(d / "train" / "a.png")
+    png(d / "train" / "meto_bunny" / "b.png")
+    out = lora.prepare(d, Character.load(d), "meto_oc",
+                       tagger=fake_tagger(["1girl", "playboy bunny", "rabbit ears", "smile"]))
+    assert (out / "001.txt").read_text() == "meto_oc, 1girl, playboy bunny, rabbit ears, smile"
+    assert (out / "002.txt").read_text() == "meto_oc, meto_bunny, 1girl, smile"
+    (d / "train" / "Bad Name").mkdir()
+    with pytest.raises(safety.SafetyError):
+        lora.prepare(d, Character.load(d), "meto_oc", tagger=fake_tagger(["1girl"]))
+
+
 def test_prepare_dataset(tmp_path):
     d = write_char(tmp_path / "chars/meto")
     (d / "train").mkdir()

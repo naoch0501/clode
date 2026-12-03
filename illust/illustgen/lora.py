@@ -92,8 +92,17 @@ class WDTagger:
         return [n if n in KEEP_UNDERSCORE else n.replace("_", " ") for n, _ in found]
 
 
-def build_caption(trigger: str, tags: list[str], char: Character, keep_hairstyle: bool = False) -> str:
-    own = {t.strip().lower() for t in f"{char.appearance or ''},{char.hair or ''}".split(",") if t.strip()} - GENERIC_KEEP
+def split_tags(text: str) -> set[str]:
+    return {t.strip().lower() for t in str(text or "").split(",") if t.strip()}
+
+
+def build_caption(trigger: str, tags: list[str], char: Character, keep_hairstyle: bool = False,
+                  outfit_trigger: str = "") -> str:
+    """outfit_trigger を付けると、その服のトリガーワードを足し、character.yaml の
+    outfit_triggers に書いた「服の特徴のタグ」を外す（外したタグの分をトリガーワードが覚える）。"""
+    own = split_tags(f"{char.appearance or ''},{char.hair or ''}") - GENERIC_KEEP
+    if outfit_trigger:
+        own |= split_tags(char.outfit_triggers.get(outfit_trigger, ""))
     kept = []
     for t in tags:
         tl = t.lower()
@@ -103,7 +112,7 @@ def build_caption(trigger: str, tags: list[str], char: Character, keep_hairstyle
         if tl in own or any(re.fullmatch(p, tl) for p in INTRINSIC_PATTERNS):
             continue
         kept.append(t)
-    return ", ".join([trigger, *kept])
+    return ", ".join([trigger, *([outfit_trigger] if outfit_trigger else []), *kept])
 
 
 @dataclass
@@ -150,12 +159,30 @@ def default_style_trigger(style_dir: Path) -> str:
     return f"{base}_style"
 
 
-def _prepare(base_dir: Path, caption, tagger, hint: str) -> Path:
+OUTFIT_TRIGGER_RE = re.compile(r"^[a-z0-9][a-z0-9_]{1,40}$")
+
+
+def train_images(src: Path, subfolders: bool = False) -> list[tuple[Path, str]]:
+    """train/ の画像と、そのサブフォルダ名（服のトリガーワード）の組。サブフォルダは 1 段だけ見る。"""
+    if not src.is_dir():
+        return []
+    items = [(p, "") for p in list_images(src)]
+    if subfolders:
+        for sub in sorted(d for d in src.iterdir() if d.is_dir() and not d.name.startswith(".")):
+            if not OUTFIT_TRIGGER_RE.fullmatch(sub.name):
+                raise safety.SafetyError(
+                    f"train/{sub.name}/ のフォルダ名は、服のトリガーワードになります。"
+                    "半角の小文字・数字・_ だけで付けてください（例: kagari_trenca）。")
+            items += [(p, sub.name) for p in list_images(sub)]
+    return items
+
+
+def _prepare(base_dir: Path, caption, tagger, hint: str, subfolders: bool = False) -> Path:
     src = base_dir / "train"
-    if not src.is_dir() or not list_images(src):
+    items = train_images(src, subfolders)
+    if not items:
         raise safety.SafetyError(f"{src}/ に学習用の画像を置いてください（{hint}）。")
-    images = list_images(src)
-    for p in images:
+    for p, _ in items:
         safety.check_reference_image(p)
 
     tagger = tagger or WDTagger()
@@ -165,7 +192,7 @@ def _prepare(base_dir: Path, caption, tagger, hint: str) -> Path:
         old.unlink()
 
     problems = []
-    for i, p in enumerate(images, 1):
+    for i, (p, sub) in enumerate(items, 1):
         with Image.open(p) as img:
             rgb = to_rgb_white(img)
         tags = tagger(rgb)
@@ -175,9 +202,9 @@ def _prepare(base_dir: Path, caption, tagger, hint: str) -> Path:
             continue
         stem = f"{i:03d}"
         rgb.save(out / f"{stem}.png")
-        text = caption(tags)
+        text = caption(tags, sub)
         (out / f"{stem}.txt").write_text(text, encoding="utf-8")
-        print(f"  {p.name} → {stem}.txt: {text[:120]}")
+        print(f"  {sub + '/' if sub else ''}{p.name} → {stem}.txt: {text[:120]}")
     if problems:
         for f in out.iterdir():
             f.unlink()
@@ -192,14 +219,14 @@ def prepare(char_dir: Path, char: Character, trigger: str, tagger=None, keep_hai
     """キャラクター LoRA 用。キャラ固有の特徴タグは外してトリガーワードに覚えさせる。
     keep_hairstyle=True なら髪型（長さ・形）のタグは残し、髪型をあとから変えられるようにする。"""
     safety.check_character(char)
-    return _prepare(char_dir, lambda tags: build_caption(trigger, tags, char, keep_hairstyle), tagger,
-                    "15〜30 枚が目安")
+    return _prepare(char_dir, lambda tags, sub: build_caption(trigger, tags, char, keep_hairstyle, sub), tagger,
+                    "15〜30 枚が目安", subfolders=True)
 
 
 def prepare_style(style_dir: Path, style: Style, trigger: str, tagger=None) -> Path:
     """画風 LoRA 用。内容のタグはすべて残し、トリガーワードには絵柄だけを覚えさせる。"""
     check_style(style)
-    return _prepare(style_dir, lambda tags: ", ".join([trigger, *tags]), tagger, "同じ絵柄の画像を 30〜100 枚")
+    return _prepare(style_dir, lambda tags, sub: ", ".join([trigger, *tags]), tagger, "同じ絵柄の画像を 30〜100 枚")
 
 
 # --- 学習 ----------------------------------------------------------------------

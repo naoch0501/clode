@@ -169,6 +169,19 @@ hairstyles:
 キャラ LoRA は、作るときに髪型のタグも消すと髪型まで覚えてしまい、あとから変えにくくなります。
 髪型を変えたいキャラは **`lora-prep --keep-hairstyle`** で、髪型(長さ・形)のタグを残して学習してください。
 
+### 服をトリガーワードで覚えさせる
+タグでは描けない、そのキャラだけの服は、服ごとのトリガーワードで覚えさせられます。
+1. `train/` の中に、トリガーワードの名前でフォルダを作り、その服を着た画像を入れる(10 枚以上)
+   - フォルダ名は半角の小文字・数字・`_` だけ(例: `train/kagari_trenca/`)
+   - ほかの服の画像は、今までどおり `train/` の直下に置く
+2. `character.yaml` の `outfit_triggers:` に、トリガーワードと「その服の特徴のタグ」を書く。書いたタグは学習データから外れ、外れた分をトリガーワードが覚える
+```yaml
+outfit_triggers:
+  kagari_trenca: "leotard, harness, thighhighs, stirrup legwear"
+```
+3. いつもどおり `lora-prep` → `lora-train` で学習し直す。`lora-prep` の表示で、フォルダの画像の `.txt` の先頭が `kagari_oc, kagari_trenca, ...` になっていれば OK
+4. 描くときは `--outfit "kagari_trenca"` と書く。いつもの服にするなら `outfit: "kagari_trenca"` と YAML に書く
+
 ## 5b. 画風 LoRA を作る
 
 キャラクターとは別に「絵柄」だけを覚えさせる LoRA です。キャラ LoRA と重ねて使えます。

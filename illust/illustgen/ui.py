@@ -295,7 +295,7 @@ def lora_args(state: dict, root: Path, kind: str) -> list[str]:
     cid = str(state.get("character") or "")
     char_dir(root, cid)
     if kind == "prep":
-        if not list_train(root, cid):
+        if not list_train(root, cid) and not any(d.is_dir() and any(d.iterdir()) for d in train_dir(root, cid).iterdir()):
             raise UIError("学習画像がまだありません。先に画像を入れてください。")
         args = ["lora-prep", "-c", f"characters/{cid}"]
         if state.get("keep_hairstyle", True):
