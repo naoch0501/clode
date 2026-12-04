@@ -649,7 +649,10 @@ def test_ui_server(tmp_path):
         req = urllib.request.Request(base + path, data=json.dumps(body).encode(), headers={"Content-Type": ctype})
         return urllib.request.urlopen(req)
     try:
-        assert "プロンプト組み立て" in get("/").read().decode()
+        page = get("/").read().decode()
+        assert "<title>イラスト生成</title>" in page and 'rel="manifest"' in page
+        assert json.loads(get("/manifest.webmanifest").read())["display"] == "standalone"
+        assert get("/icon-180.png").read()[:4] == b"\x89PNG" and get("/icon-512.png").read()[:4] == b"\x89PNG"
         meta = json.loads(get("/api/meta").read())
         assert [c["id"] for c in meta["characters"]] == ["suu"] and meta["styles"][0]["id"] == "fav"
         r = json.loads(post("/api/command", {"character": "suu", "scene": [{"tag": "smile", "w": 1.2}]}).read())
@@ -672,6 +675,65 @@ def test_ui_server(tmp_path):
         assert e.value.code == 400 and "安全チェック" in json.loads(e.value.read())["error"]
     finally:
         httpd.shutdown()
+
+
+def _run(out, cid, name, cmd, n=2):
+    d = out / cid / name
+    d.mkdir(parents=True)
+    for i in range(n):
+        png(d / f"{i}_0.png")
+    (d / "prompt.txt").write_text(f"キャラクター: x\n\n--- 同じ設定で ---\npython -m illustgen {cmd}\n", encoding="utf-8")
+    return d
+
+
+def test_parse_run_command():
+    from illustgen import ui
+    assert ui.parse_run_command("python -m illustgen generate -c characters/suu --outfit-preset bunny --hairstyle ponytail -s 'a, b'") == \
+        {"outfit": "bunny", "hair": "ponytail", "scene": "a, b"}
+    assert ui.parse_run_command("python -m illustgen generate -c x --no-outfit -s smile")["outfit"] == "nude"
+    assert ui.parse_run_command("python -m illustgen generate -c x --outfit 'white bikini' -s smile")["outfit"] == "custom"
+    assert ui.parse_run_command("python -m illustgen generate -c x -s smile")["outfit"] == "default"
+    assert ui.parse_run_command("python -m illustgen generate -s 'unclosed") == {}
+
+
+def test_ui_gallery_and_samples(tmp_path):
+    from illustgen import ui
+    root = ui_root(tmp_path)
+    out = tmp_path / "out"
+    _run(out, "suu", "20260101-000000_a", "generate -c characters/suu -s smile")
+    _run(out, "suu", "20260102-000000_b", "generate -c characters/suu --outfit-preset bunny -s smile")
+    _run(out, "suu", "20260103-000000_c", "generate -c characters/suu --no-outfit --hairstyle ponytail -s smile")
+    (out / "suu" / "20260104-000000_empty").mkdir()   # prompt.txt がないフォルダはいつもの服として扱う
+    app = ui.App(root=root, out_dir=out)
+    g = app.gallery("suu", "bunny", "")
+    assert g["matches"] == ["suu/20260102-000000_b/0_0.png", "suu/20260102-000000_b/1_0.png"] and g["samples"] == []
+    assert app.gallery("suu", "nude", "ponytail")["matches"][0].startswith("suu/20260103")
+    assert app.gallery("suu", "nude", "")["matches"] == []
+    assert app.gallery("../x", "default", "")["matches"] == []
+    assert app.thumbs(["suu"]) == {"suu": "suu/20260103-000000_c/0_0.png"}   # 見本がないときは最新の絵
+
+    app.set_sample("suu/20260102-000000_b/1_0.png", True)
+    g = app.gallery("suu", "bunny", "")
+    assert g["samples"] == ["suu/20260102-000000_b/1_0.png"] and g["matches"] == ["suu/20260102-000000_b/0_0.png"]
+    assert app.thumbs(["suu"]) == {"suu": "suu/20260102-000000_b/1_0.png"}   # 見本があれば見本
+    assert app.load_samples() == {"suu/bunny/": ["suu/20260102-000000_b/1_0.png"]}
+    app.set_sample("suu/20260102-000000_b/1_0.png", False)
+    assert app.load_samples() == {}
+    (tmp_path / "secret.png").write_bytes(b"x")
+    for bad in ("../secret.png", "suu/20260102-000000_b/prompt.txt", "suu/nothing.png"):
+        with pytest.raises(ui.UIError):
+            app.set_sample(bad, True)
+
+
+def test_rename_my_preset(tmp_path):
+    from illustgen import ui
+    path = tmp_path / "my_presets.yaml"
+    ui.save_my_preset(path, {"ja": "a", "scene": "smile"})
+    ui.save_my_preset(path, {"ja": "b", "scene": "sitting"})
+    assert [p["ja"] for p in ui.rename_my_preset(path, "a", "c")] == ["c", "b"]
+    for name, new in (("c", "b"), ("x", "y"), ("c", "")):
+        with pytest.raises(ui.UIError):
+            ui.rename_my_preset(path, name, new)
 
 
 def test_ui_generate_job(tmp_path):

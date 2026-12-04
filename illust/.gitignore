@@ -10,3 +10,4 @@ characters/*/
 styles/*/
 !styles/example/
 my_presets.yaml
+ui_samples.yaml

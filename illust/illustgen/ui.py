@@ -13,6 +13,7 @@ import mimetypes
 import os
 import re
 import shlex
+import socket
 import subprocess
 import sys
 import threading
@@ -33,6 +34,8 @@ UI_DIR = PKG / "ui"
 LORA_DIR = ROOT.parent / "ComfyUI" / "models" / "loras"
 SAFE_NAME = re.compile(r"^[A-Za-z0-9_.\-]+$")
 IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".webp"}
+APP_FILES = {"/manifest.webmanifest": "application/manifest+json", "/icon-180.png": "image/png",
+             "/icon-512.png": "image/png"}
 
 
 class UIError(Exception):
@@ -128,6 +131,49 @@ def delete_my_preset(path: Path, name: str) -> list[dict]:
     presets = [p for p in load_my_presets(path) if p["ja"] != name]
     path.write_text(yaml.safe_dump(presets, allow_unicode=True, sort_keys=False), encoding="utf-8")
     return presets
+
+
+def rename_my_preset(path: Path, name: str, new: str) -> list[dict]:
+    new = str(new or "").strip()
+    if not new or len(new) > 40:
+        raise UIError("セットの名前を 1〜40 文字で入れてください。")
+    presets = load_my_presets(path)
+    if not any(p["ja"] == name for p in presets):
+        raise UIError(f"セット「{name}」が見つかりません。")
+    if new != name and any(p["ja"] == new for p in presets):
+        raise UIError(f"「{new}」という名前のセットがもうあります。")
+    for p in presets:
+        if p["ja"] == name:
+            p["ja"] = new
+    path.write_text(yaml.safe_dump(presets, allow_unicode=True, sort_keys=False), encoding="utf-8")
+    return presets
+
+
+# --- 出力フォルダの中身(どの服・髪型で描いたか) ---------------------------------------
+def parse_run_command(line: str) -> dict:
+    """prompt.txt の「出し直すには」の行から、服装・髪型・シーンを読む。"""
+    try:
+        a = shlex.split(line)
+    except ValueError:
+        return {}
+    info = {"outfit": "default", "hair": "", "scene": ""}
+    for i, k in enumerate(a):
+        v = a[i + 1] if i + 1 < len(a) else ""
+        if k == "--no-outfit":
+            info["outfit"] = "nude"
+        elif k == "--outfit-preset" and info["outfit"] != "nude":
+            info["outfit"] = v
+        elif k == "--outfit" and info["outfit"] == "default":
+            info["outfit"] = "custom"
+        elif k == "--hairstyle":
+            info["hair"] = v
+        elif k in ("-s", "--scene"):
+            info["scene"] = v
+    return info
+
+
+def outfit_key(mode: str, preset: str = "") -> str:
+    return preset if mode == "preset" and preset else (mode if mode in ("nude", "custom") else "default")
 
 
 # --- キャラの YAML を画面で編集する ---------------------------------------------------
@@ -634,6 +680,8 @@ class App:
         self.python = python
         self.out_root = out_dir or (root / "outputs")
         self.presets_path = root / "my_presets.yaml"
+        self.samples_path = root / "ui_samples.yaml"
+        self._info_cache: dict[str, tuple[float, dict]] = {}
         self.jobs: dict[str, Job] = {}
         self.lock = threading.Lock()
 
@@ -665,6 +713,98 @@ class App:
             imgs = sorted(p for p in d.iterdir() if p.suffix.lower() in IMAGE_EXTS)
             out.append({"folder": d.relative_to(self.out_root).as_posix(),
                         "images": [p.relative_to(self.out_root).as_posix() for p in imgs]})
+        return out
+
+    def run_info(self, folder: Path) -> dict:
+        """出力フォルダを描いたときの服装・髪型・シーン。prompt.txt の更新時刻でキャッシュする。"""
+        note = folder / "prompt.txt"
+        try:
+            mtime = note.stat().st_mtime
+        except OSError:
+            return {"outfit": "default", "hair": "", "scene": ""}
+        key = str(folder)
+        hit = self._info_cache.get(key)
+        if hit and hit[0] == mtime:
+            return hit[1]
+        line = next((ln for ln in note.read_text(encoding="utf-8", errors="replace").splitlines()
+                     if ln.startswith("python -m illustgen")), "")
+        info = parse_run_command(line) or {"outfit": "default", "hair": "", "scene": ""}
+        self._info_cache[key] = (mtime, info)
+        return info
+
+    def _run_dirs(self, cid: str) -> list[Path]:
+        base = self.out_root / cid
+        if not SAFE_NAME.match(cid or "") or not base.is_dir():
+            return []
+        return sorted((p for p in base.iterdir() if p.is_dir()), reverse=True)
+
+    def _images(self, d: Path) -> list[str]:
+        return [p.relative_to(self.out_root).as_posix()
+                for p in sorted(d.iterdir()) if p.suffix.lower() in IMAGE_EXTS]
+
+    # 見本(★): {"キャラ/服装/髪型": [画像のパス, ...]}
+    def load_samples(self) -> dict[str, list[str]]:
+        try:
+            data = yaml.safe_load(self.samples_path.read_text(encoding="utf-8")) or {}
+        except (OSError, yaml.YAMLError):
+            return {}
+        return {str(k): [str(x) for x in v] for k, v in data.items() if isinstance(v, list)} if isinstance(data, dict) else {}
+
+    def sample_key_for(self, rel: str) -> str:
+        f = self.out_file(rel)
+        if not f or f.suffix.lower() not in IMAGE_EXTS:
+            raise UIError("出力フォルダの中の画像だけを見本にできます。")
+        parts = f.resolve().relative_to(self.out_root.resolve()).parts
+        if len(parts) < 3 or not SAFE_NAME.match(parts[0]):
+            raise UIError("キャラのフォルダの中の画像だけを見本にできます。")
+        info = self.run_info(f.parent)
+        return f"{parts[0]}/{info['outfit']}/{info['hair']}"
+
+    def set_sample(self, rel: str, on: bool) -> dict[str, list[str]]:
+        rel = Path(unquote(str(rel or ""))).as_posix()
+        key = self.sample_key_for(rel)
+        with self.lock:
+            samples = self.load_samples()
+            items = [x for x in samples.get(key, []) if x != rel]
+            if on:
+                items.insert(0, rel)
+            if items:
+                samples[key] = items[:40]
+            else:
+                samples.pop(key, None)
+            self.samples_path.write_text(yaml.safe_dump(samples, allow_unicode=True, sort_keys=True), encoding="utf-8")
+        return samples
+
+    def gallery(self, cid: str, outfit: str, hair: str, limit: int = 24) -> dict:
+        """選んだキャラ・服装・髪型で描いた絵。見本(★)と、同じ組み合わせの過去の絵(新しい順)。"""
+        key = f"{cid}/{outfit}/{hair}"
+        samples = [x for x in self.load_samples().get(key, []) if self.out_file(x)]
+        matches = []
+        for d in self._run_dirs(cid):
+            info = self.run_info(d)
+            if info["outfit"] != outfit or info["hair"] != hair:
+                continue
+            for rel in self._images(d):
+                if rel not in samples:
+                    matches.append(rel)
+                if len(matches) >= limit:
+                    return {"key": key, "samples": samples, "matches": matches}
+        return {"key": key, "samples": samples, "matches": matches}
+
+    def thumbs(self, ids: list[str]) -> dict[str, str]:
+        """キャラ一覧のカードに出す絵。見本があれば見本、なければ最新の絵。"""
+        samples = self.load_samples()
+        out = {}
+        for cid in ids:
+            pick = next((x for k in sorted(samples) if k.startswith(cid + "/") for x in samples[k] if self.out_file(x)), "")
+            if not pick:
+                for d in self._run_dirs(cid):
+                    imgs = self._images(d)
+                    if imgs:
+                        pick = imgs[0]
+                        break
+            if pick:
+                out[cid] = pick
         return out
 
     def out_file(self, rel: str) -> Path | None:
@@ -711,9 +851,18 @@ def make_handler(app: App, allowed_hosts: set[str] | None):
             path = url.path
             if path in ("/", "/index.html"):
                 return self._send(200, (UI_DIR / "index.html").read_bytes(), "text/html; charset=utf-8")
+            if path in APP_FILES:   # ホーム画面アプリ用(manifest とアイコン)
+                return self._send(200, (UI_DIR / path.lstrip("/")).read_bytes(), APP_FILES[path])
             if path == "/api/meta":
-                return self._json({"characters": list_characters(app.root), "styles": list_styles(app.root),
-                                   "loras": list_loras(app.root.parent / "ComfyUI" / "models" / "loras")})
+                chars = list_characters(app.root)
+                return self._json({"characters": chars, "styles": list_styles(app.root),
+                                   "loras": list_loras(app.root.parent / "ComfyUI" / "models" / "loras"),
+                                   "thumbs": app.thumbs([c["id"] for c in chars]),
+                                   "samples": sorted({x for v in app.load_samples().values() for x in v})})
+            if path == "/api/gallery":
+                q = parse_qs(url.query)
+                return self._json(app.gallery(q.get("char", [""])[0], q.get("outfit", ["default"])[0] or "default",
+                                              q.get("hair", [""])[0]))
             if path == "/api/tags":
                 return self._json({**load_tags(), "my_presets": load_my_presets(app.presets_path)})
             if path == "/api/character/template":
@@ -804,11 +953,19 @@ def make_handler(app: App, allowed_hosts: set[str] | None):
                 except safety.SafetyError as e:
                     return self._error(f"[安全チェック] {e}")
                 return self._json(out)
-            if path in ("/api/presets", "/api/presets/delete"):
+            if path == "/api/samples":
+                try:
+                    samples = app.set_sample(state.get("image"), bool(state.get("on")))
+                except UIError as e:
+                    return self._error(str(e))
+                return self._json({"samples": sorted({x for v in samples.values() for x in v})})
+            if path in ("/api/presets", "/api/presets/delete", "/api/presets/rename"):
                 try:
                     with app.lock:
                         if path == "/api/presets":
                             mine = save_my_preset(app.presets_path, state)
+                        elif path == "/api/presets/rename":
+                            mine = rename_my_preset(app.presets_path, str(state.get("ja") or ""), state.get("to"))
                         else:
                             mine = delete_my_preset(app.presets_path, str(state.get("ja") or ""))
                 except UIError as e:
@@ -854,9 +1011,14 @@ def output_root(config: str | None) -> Path:
 def serve(host: str = "127.0.0.1", port: int = 8189, config: str | None = None) -> None:
     app = App(config=config, out_dir=output_root(config))
     allowed = None if host in ("0.0.0.0", "::") else {host.lower(), "localhost", "127.0.0.1", "::1"}
+    local = host in ("127.0.0.1", "localhost", "::1")
+    name = socket.gethostname().split(".")[0].lower()
+    if allowed is not None and not local and name:
+        allowed.add(name)   # Tailscale の MagicDNS の名前(例: desktop-xxxx)でも開けるようにする
     httpd = ThreadingHTTPServer((host, port), make_handler(app, allowed))
-    shown = "localhost" if host in ("127.0.0.1", "localhost") else host
-    print(f"画面を開く: http://{shown}:{port}\n止めるときは Ctrl + C")
+    shown = "localhost" if local else host
+    also = f"\n  (スマホのホーム画面アプリには  http://{name}:{port}  でも登録できます)" if name and not local else ""
+    print(f"画面を開く: http://{shown}:{port}{also}\n止めるときは Ctrl + C")
     try:
         httpd.serve_forever()
     except KeyboardInterrupt:

@@ -2,8 +2,16 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>プロンプト組み立て</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>イラスト生成</title>
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/icon-180.png">
+<link rel="icon" href="/icon-180.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="イラスト">
+<meta name="theme-color" content="#c2410c">
 <style>
 :root {
   --bg: #f6f5f2; --panel: #ffffff; --ink: #1d1d1f; --sub: #6b6b70; --line: #e2e0db;
@@ -23,12 +31,53 @@
 html, body { margin: 0; background: var(--bg); color: var(--ink);
   font: 15px/1.5 system-ui, -apple-system, "Hiragino Sans", "Yu Gothic UI", "Noto Sans JP", sans-serif; }
 button, input, select, textarea { font: inherit; color: inherit; }
-header { padding: 12px 16px; display: flex; align-items: center; gap: 12px; border-bottom: 1px solid var(--line); background: var(--panel); position: sticky; top: 0; z-index: 5; }
+header { padding: calc(10px + env(safe-area-inset-top)) 16px 10px; display: flex; align-items: center; gap: 10px; border-bottom: 1px solid var(--line); background: var(--panel); position: sticky; top: 0; z-index: 5; }
 header h1 { font-size: 17px; margin: 0; }
-header .sub { color: var(--sub); font-size: 13px; }
-main { display: grid; grid-template-columns: minmax(280px, 380px) 1fr minmax(260px, 320px); gap: 12px; padding: 12px; align-items: start; }
-@media (max-width: 1100px) { main { grid-template-columns: 1fr 1fr; } #settings { grid-column: 1 / -1; } }
-@media (max-width: 720px) { main { grid-template-columns: 1fr; padding: 8px 16px 120px; } }
+header .spacer { flex: 1; }
+header .cur { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--line); background: var(--bg); border-radius: 999px; padding: 2px 10px 2px 2px; cursor: pointer; font-size: 13px; max-width: 60vw; }
+header .cur img { width: 28px; height: 28px; border-radius: 50%; object-fit: cover; object-position: top; background: var(--chip); }
+header .cur span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+main { max-width: 1100px; margin: 0 auto; padding: 12px 16px calc(150px + env(safe-area-inset-bottom)); }
+.view { display: none; gap: 12px; }
+.view.active { display: grid; }
+@media (min-width: 900px) {
+  #v-char.active { grid-template-columns: 1fr 1fr; }
+  #v-char > section:first-child, #v-char > section:nth-child(3), #v-char > .next { grid-column: 1 / -1; }
+  #v-scene.active { grid-template-columns: 1fr 1fr; }
+  #v-scene > section:first-child, #v-scene > .genbar { grid-column: 1 / -1; }
+}
+.tabbar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 8; display: grid; grid-template-columns: repeat(4, 1fr); background: var(--panel); border-top: 1px solid var(--line); padding-bottom: env(safe-area-inset-bottom); }
+.tabbar button { border: 0; background: transparent; padding: 6px 0 7px; font-size: 11px; color: var(--sub); display: flex; flex-direction: column; align-items: center; gap: 1px; cursor: pointer; position: relative; }
+.tabbar button .ic { font-size: 20px; line-height: 1.2; filter: grayscale(1); opacity: .7; }
+.tabbar button[aria-current="page"] { color: var(--accent); font-weight: 700; }
+.tabbar button[aria-current="page"] .ic { filter: none; opacity: 1; }
+.tabbar .badge { position: absolute; top: 3px; left: calc(50% + 8px); background: var(--accent); color: var(--accent-ink); border-radius: 999px; font-size: 10px; padding: 0 5px; font-weight: 700; }
+.genbar { position: fixed; left: 0; right: 0; bottom: calc(52px + env(safe-area-inset-bottom)); z-index: 7; display: flex; gap: 8px; padding: 8px 16px; background: color-mix(in srgb, var(--panel) 92%, transparent); border-top: 1px solid var(--line); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
+.genbar .btn { flex: 1; max-width: 520px; margin: 0 auto; }
+.next { display: flex; justify-content: flex-end; }
+.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 8px; }
+.card { border: 2px solid transparent; background: var(--chip); border-radius: 12px; padding: 0; overflow: hidden; cursor: pointer; text-align: center; color: inherit; }
+.card img, .card .noimg { width: 100%; aspect-ratio: 3/4; object-fit: cover; object-position: top; display: block; background: var(--line); }
+.card .noimg { display: flex; align-items: center; justify-content: center; font-size: 28px; color: var(--sub); }
+.card .nm { font-size: 13px; font-weight: 600; padding: 4px 2px 5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.card[aria-pressed="true"] { border-color: var(--accent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 30%, transparent); }
+.card.bad { opacity: .55; }
+.seg.big button { padding: 7px 14px; font-size: 14px; }
+details.more { margin-top: 12px; border-top: 1px dashed var(--line); padding-top: 8px; }
+details.more summary { cursor: pointer; font-size: 13px; color: var(--sub); margin-bottom: 8px; }
+.hint { color: var(--sub); font-size: 12px; font-weight: 400; }
+.empty-note { color: var(--sub); font-size: 13px; padding: 8px 0; }
+.grid figure.star::after { content: "★"; position: absolute; top: 4px; right: 6px; color: #facc15; font-size: 18px; text-shadow: 0 1px 3px rgba(0,0,0,.6); }
+.grid figure { position: relative; }
+.mylist { display: grid; gap: 6px; margin-top: 8px; }
+.mylist .it { display: flex; align-items: center; gap: 6px; border: 1px solid var(--line); border-radius: 10px; padding: 6px 8px; }
+.mylist .it .nm { flex: 1; min-width: 0; }
+.mylist .it .nm b { display: block; font-size: 14px; }
+.mylist .it .nm small { display: block; color: var(--sub); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mylist .it .btn { padding: 4px 8px; font-size: 12px; }
+.recent .rh { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin: 14px 0 4px; }
+.recent .rh h3 { margin: 0; flex: 1 1 100%; }
+.recent .rh .saveset { font-size: 12px; }
 section.panel { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 12px; box-shadow: var(--shadow); min-width: 0; }
 section.panel h2 { font-size: 14px; margin: 0 0 8px; color: var(--sub); font-weight: 600; letter-spacing: .02em; }
 .tabs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
@@ -36,7 +85,7 @@ section.panel h2 { font-size: 14px; margin: 0 0 8px; color: var(--sub); font-wei
 .tab[aria-selected="true"] { background: var(--ink); color: var(--panel); border-color: var(--ink); }
 #search { width: 100%; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); margin-bottom: 8px; }
 .palette { display: flex; flex-wrap: wrap; gap: 6px; max-height: 52vh; overflow: auto; padding: 2px; }
-@media (max-width: 720px) { .palette { max-height: 34vh; } header .sub { display: none; } }
+@media (max-width: 720px) { .palette { max-height: 40vh; } }
 .pchip { display: inline-flex; flex-direction: column; align-items: flex-start; padding: 5px 10px; border-radius: 10px; background: var(--chip); color: var(--chip-ink); border: 1px solid transparent; cursor: grab; user-select: none; -webkit-user-select: none; text-align: left; }
 .pchip:hover { border-color: var(--line); }
 .pchip .ja { font-size: 14px; font-weight: 600; line-height: 1.3; }
@@ -46,7 +95,7 @@ section.panel h2 { font-size: 14px; margin: 0 0 8px; color: var(--sub); font-wei
 .outfit-list:empty { display: none; }
 .outfit-list button { border: 1px solid var(--line); background: transparent; color: inherit; border-radius: 8px; padding: 4px 10px; cursor: pointer; font-size: 13px; }
 .outfit-list button[aria-pressed=true] { border-color: var(--accent); background: var(--accent); color: #fff; }
-.presets { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; padding-top: 10px; border-top: 1px dashed var(--line); }
+.presets { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
 .preset { border: 1px solid var(--accent); color: var(--accent); background: transparent; border-radius: 8px; padding: 4px 10px; cursor: pointer; font-size: 13px; }
 .preset.mine { border-style: dashed; }
 .mywrap { display: inline-flex; align-items: stretch; }
@@ -110,12 +159,7 @@ details.paste select { max-width: 100%; min-width: 0; padding: 5px 8px; border: 
 .actions { display: flex; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
 .btn.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 700; padding: 9px 18px; }
 .btn:disabled { opacity: .5; cursor: default; }
-@media (max-width: 720px) {
-  .actions.sticky { position: fixed; left: 0; right: 0; bottom: 0; padding: 10px 16px calc(10px + env(safe-area-inset-bottom)); background: var(--panel); border-top: 1px solid var(--line); margin: 0; z-index: 6; }
-  .actions.sticky .btn { flex: 1; }
-}
 .err { color: var(--neg); font-size: 13px; white-space: pre-wrap; margin-top: 6px; }
-#results, #studio { grid-column: 1 / -1; }
 #trainGrid { grid-template-columns: repeat(auto-fill, minmax(90px, 1fr)); }
 .grouped .grid { grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); }
 #trainGrid figcaption { word-break: break-all; }
@@ -125,8 +169,8 @@ details.paste select { max-width: 100%; min-width: 0; padding: 5px 8px; border: 
 .grid figure { margin: 0; cursor: zoom-in; }
 .grid img { width: 100%; border-radius: 8px; display: block; background: var(--chip); aspect-ratio: 832/1216; object-fit: cover; }
 .grid figcaption { font-size: 11px; color: var(--sub); text-align: center; }
-.recent h3 { font-size: 13px; margin: 14px 0 4px; color: var(--sub); font-weight: 600; word-break: break-all; }
-.lightbox { position: fixed; inset: 0; background: rgba(0,0,0,.85); display: none; align-items: center; justify-content: center; flex-direction: column; gap: 10px; z-index: 20; padding: 16px; }
+.recent h3 { font-size: 13px; color: var(--sub); font-weight: 600; word-break: break-all; }
+.lightbox { position: fixed; inset: 0; background: rgba(0,0,0,.85); display: none; align-items: center; justify-content: center; flex-direction: column; gap: 10px; z-index: 20; padding: calc(16px + env(safe-area-inset-top)) 16px calc(16px + env(safe-area-inset-bottom)); }
 .lightbox.open { display: flex; }
 .lightbox img { max-width: 100%; max-height: 80vh; border-radius: 8px; }
 .lightbox .bar { display: flex; gap: 8px; align-items: center; color: #fff; flex-wrap: wrap; justify-content: center; }
@@ -139,27 +183,60 @@ details.paste select { max-width: 100%; min-width: 0; padding: 5px 8px; border: 
 .editor .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
 .editor select { padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); max-width: 100%; }
 .ghost { position: fixed; pointer-events: none; z-index: 30; opacity: .9; transform: translate(-50%, -60%); box-shadow: 0 6px 20px rgba(0,0,0,.25); }
-.toast { position: fixed; left: 50%; bottom: 90px; transform: translateX(-50%); background: var(--ink); color: var(--panel); padding: 8px 14px; border-radius: 8px; font-size: 13px; opacity: 0; transition: opacity .2s; pointer-events: none; z-index: 40; }
+.toast { position: fixed; left: 50%; bottom: calc(130px + env(safe-area-inset-bottom)); transform: translateX(-50%); background: var(--ink); color: var(--panel); padding: 8px 14px; border-radius: 8px; font-size: 13px; opacity: 0; transition: opacity .2s; pointer-events: none; z-index: 40; }
 .toast.show { opacity: 1; }
 </style>
 </head>
 <body>
 <header>
-  <h1>プロンプト組み立て</h1>
-  <span class="sub">タグをドラッグして欄に入れる(スマホはタップで追加)</span>
+  <h1 id="hTitle">① キャラを選ぶ</h1>
+  <span class="spacer"></span>
+  <button class="cur" id="curChar" title="キャラを選び直す"></button>
 </header>
 
 <main>
-  <section class="panel" id="palettePanel">
-    <h2>タグ置き場</h2>
-    <input id="search" type="search" placeholder="さがす(日本語・英語どちらでも)">
-    <div class="tabs" id="tabs" role="tablist"></div>
-    <div class="palette" id="palette"></div>
-    <div class="presets" id="presets"></div>
+<!-- ① キャラ・服装・髪型 -------------------------------------------------- -->
+<div class="view" id="v-char">
+  <section class="panel">
+    <h2>キャラ</h2>
+    <select id="character" hidden></select>
+    <div class="cards" id="charCards"></div>
   </section>
+  <section class="panel">
+    <h2>服装</h2>
+    <div class="seg big" id="outfitMode"><button data-mode="default">いつもの服</button><button data-mode="nude">全裸</button><button data-mode="custom">指定</button></div>
+    <div class="outfit-list" id="outfitList"></div>
+    <div class="outfit-note" id="outfitNote"></div>
+    <h2 style="margin-top:12px">髪型</h2>
+    <select id="hairstyle" hidden></select>
+    <div class="outfit-list" id="hairBtns"></div>
+    <details class="more">
+      <summary>詳細(LoRA・画風・CFG・YAML)</summary>
+      <div class="field"><label for="lora">キャラの LoRA</label><select id="lora"></select>
+        <div class="range"><input type="range" id="loraStrength" min="0" max="1.5" step="0.05"><output id="loraOut"></output><button class="btn reset" data-reset="lora">標準</button></div></div>
+      <div class="field"><label for="style">画風</label><select id="style"></select>
+        <div class="range"><input type="range" id="styleStrength" min="0" max="1.5" step="0.05"><output id="styleOut"></output><button class="btn reset" data-reset="style">標準</button></div></div>
+      <div class="field"><label for="cfg">CFG(タグの効き方の強さ)</label>
+        <div class="range"><input type="range" id="cfg" min="2" max="8" step="0.1"><output id="cfgOut"></output><button class="btn reset" data-reset="cfg">標準</button></div></div>
+      <label class="check"><input type="checkbox" id="avoidOutfit" checked> 服を替えたとき、普段の服を混ぜない</label>
+      <div class="actions"><button class="btn" id="editYaml">このキャラの設定(YAML)を編集</button></div>
+    </details>
+  </section>
+  <section class="panel">
+    <h2>この組み合わせの絵 <span class="hint" id="galKey"></span></h2>
+    <div class="runs-note">絵を開いて「★ 見本にする」を押すと、いちばん上に並びます。</div>
+    <div class="grid" id="galSamples"></div>
+    <div class="grid" id="galMatches"></div>
+    <div class="empty-note" id="galEmpty" hidden>この組み合わせで描いた絵はまだありません。</div>
+  </section>
+  <div class="next"><button class="btn primary" data-go="scene">② シーンへ</button></div>
+</div>
 
-  <section class="panel" id="zonesPanel">
-    <h2>組み合わせ</h2>
+<!-- ② シーン -------------------------------------------------------------- -->
+<div class="view" id="v-scene">
+  <section class="panel">
+    <h2>セット(押すと欄に入ります)</h2>
+    <div class="presets" id="presets"></div>
     <details class="paste" id="paste">
       <summary>まとめて貼り付け(プロンプトやコマンド)</summary>
       <textarea id="pasteText" placeholder="ここに貼り付け。&#10;・タグだけ: solo, (standing split:1.2), smile, ...&#10;・コマンド全体: python -m illustgen generate -c characters/beni -s &quot;...&quot; --negative &quot;...&quot;"></textarea>
@@ -178,6 +255,9 @@ details.paste select { max-width: 100%; min-width: 0; padding: 5px 8px; border: 
         <button class="btn" id="pasteClear">貼り付け欄を空にする</button>
       </div>
     </details>
+  </section>
+  <section class="panel" id="zonesPanel">
+    <h2>組み合わせ</h2>
     <div class="warn" id="warn" hidden></div>
     <div class="zone" data-zone="scene">
       <div class="zone-head"><span class="title">シーン</span><span class="hint">ポーズ・表情・構図など(-s)</span><span class="spacer"></span><button class="btn clear" data-zone="scene">空にする</button></div>
@@ -185,11 +265,7 @@ details.paste select { max-width: 100%; min-width: 0; padding: 5px 8px; border: 
       <div class="addrow"><input placeholder="タグを書いて追加(カンマ区切りで複数)"><button>追加</button></div>
     </div>
     <div class="zone" data-zone="outfit">
-      <div class="zone-head"><span class="title">服装</span>
-        <div class="seg" id="outfitMode"><button data-mode="default">標準衣装</button><button data-mode="custom">指定</button><button data-mode="nude">全裸</button></div>
-        <span class="spacer"></span><button class="btn clear" data-zone="outfit">空にする</button></div>
-      <div class="outfit-list" id="outfitList"></div>
-      <div class="outfit-note" id="outfitNote"></div>
+      <div class="zone-head"><span class="title">服装(指定)</span><span class="hint">①で「指定」を選んだときの服</span><span class="spacer"></span><button class="btn clear" data-zone="outfit">空にする</button></div>
       <div class="chips"></div>
       <div class="addrow"><input placeholder="服装のタグを追加"><button>追加</button></div>
     </div>
@@ -199,23 +275,26 @@ details.paste select { max-width: 100%; min-width: 0; padding: 5px 8px; border: 
       <div class="addrow"><input placeholder="描かせたくないタグを追加"><button>追加</button></div>
     </div>
   </section>
-
+  <section class="panel" id="palettePanel">
+    <h2>タグ置き場(タップで追加、ドラッグで欄に入れる)</h2>
+    <input id="search" type="search" placeholder="さがす(日本語・英語どちらでも)">
+    <div class="tabs" id="tabs" role="tablist"></div>
+    <div class="palette" id="palette"></div>
+  </section>
   <section class="panel" id="settings">
-    <h2>設定</h2>
-    <div class="field"><label for="character">キャラ</label><select id="character"></select>
-      <button class="btn" id="editYaml" style="justify-self:start">このキャラの設定(YAML)を編集</button></div>
-    <div class="field"><label for="hairstyle">髪型</label><select id="hairstyle"></select></div>
-    <div class="field"><label for="lora">キャラの LoRA</label><select id="lora"></select>
-      <div class="range"><input type="range" id="loraStrength" min="0" max="1.5" step="0.05"><output id="loraOut"></output><button class="btn reset" data-reset="lora">標準</button></div></div>
-    <div class="field"><label for="style">画風</label><select id="style"></select>
-      <div class="range"><input type="range" id="styleStrength" min="0" max="1.5" step="0.05"><output id="styleOut"></output><button class="btn reset" data-reset="style">標準</button></div></div>
-    <div class="field"><label for="cfg">CFG(タグの効き方の強さ)</label>
-      <div class="range"><input type="range" id="cfg" min="2" max="8" step="0.1"><output id="cfgOut"></output><button class="btn reset" data-reset="cfg">標準</button></div></div>
+    <h2>何枚・何回描くか</h2>
     <div class="row2">
       <div class="field"><label for="count">枚数</label><input type="number" id="count" min="1" max="500" value="8"></div>
-      <div class="field"><label for="seed">シード(空ならランダム)</label><input type="number" id="seed" min="0"></div>
+      <div class="field"><label for="repeat">繰り返す回数</label><input type="number" id="repeat" min="1" max="50" value="1"></div>
     </div>
-    <div class="field"><label for="size">絵の大きさ(縦横の比率)</label>
+    <div class="field"><label>ほかのキャラも続けて描く(それぞれのキャラの標準の設定)</label><div class="also" id="also"></div></div>
+    <div class="runs-note" id="runsNote"></div>
+    <div class="row2">
+      <div class="field"><label for="seed">シード(空ならランダム)</label><input type="number" id="seed" min="0"></div>
+      <div class="field"><label for="hires">高解像度</label>
+        <select id="hires"><option value="">しない</option><option value="1.5">1.5 倍(おすすめ)</option><option value="2">2 倍(時間がかかる)</option></select></div>
+    </div>
+    <div class="field"><label for="size">絵の大きさ</label>
       <select id="size">
         <option value="">標準(縦長 832×1216)</option>
         <option value="1344x768">横長 16:9(1344×768)</option>
@@ -223,34 +302,52 @@ details.paste select { max-width: 100%; min-width: 0; padding: 5px 8px; border: 
         <option value="1216x832">横長 3:2(1216×832)</option>
         <option value="1024x1024">正方形(1024×1024)</option>
       </select></div>
-    <div class="field"><label for="hires">高解像度(描いたあとに大きくして描き直す)</label>
-      <select id="hires"><option value="">しない</option><option value="1.5">1.5 倍(おすすめ)</option><option value="2">2 倍(時間がかかる)</option></select></div>
     <div class="field"><label for="name">保存フォルダの名前(日本語OK)</label><input type="text" id="name" placeholder="例: チアI字バランス"></div>
     <label class="check"><input type="checkbox" id="r18" checked> R18</label>
-    <h2 style="margin-top:14px">続けて描く</h2>
-    <div class="field"><label>同じ設定で、ほかのキャラも続けて描く(LoRA・髪型はそれぞれのキャラの標準)</label><div class="also" id="also"></div></div>
-    <div class="row2">
-      <div class="field"><label for="repeat">繰り返す回数</label><input type="number" id="repeat" min="1" max="50" value="1"></div>
-      <div class="field"><label>&nbsp;</label><label class="check"><input type="checkbox" id="avoidOutfit" checked> 普段の服を混ぜない</label></div>
-    </div>
-    <div class="runs-note" id="runsNote"></div>
-    <h2 style="margin-top:14px">比べる(エポック・LoRA の強さ)</h2>
+    <details class="more">
+      <summary>コマンドを見る・コピー</summary>
+      <div class="cmd" id="cmd">…</div>
+      <div class="actions"><button class="btn" id="copy">コマンドをコピー</button></div>
+    </details>
+    <div class="err" id="err"></div>
+  </section>
+  <div class="genbar">
+    <button class="btn primary" id="generate">生成</button>
+    <button class="btn" id="stop" hidden>止める</button>
+  </div>
+</div>
+
+<!-- ③ 結果 ---------------------------------------------------------------- -->
+<div class="view" id="v-result">
+  <section class="panel" id="results">
+    <h2>今の生成</h2>
+    <div class="status" id="status">まだ生成していません。</div>
+    <div class="actions"><button class="btn" id="stop2" hidden>止める</button></div>
+    <div class="log" id="log" hidden></div>
+    <div class="grid" id="grid"></div>
+  </section>
+  <section class="panel">
+    <h2>登録したセット</h2>
+    <div class="runs-note">気に入った結果は、下のフォルダの「このプロンプトを登録」で登録できます。登録したセットは ② の上に並びます。</div>
+    <div class="mylist" id="myList"></div>
+  </section>
+  <section class="panel">
+    <h2>これまでの結果(<span id="recentChar">—</span>)</h2>
+    <div class="recent" id="recent"></div>
+  </section>
+</div>
+
+<!-- ⚙ 管理 ---------------------------------------------------------------- -->
+<div class="view" id="v-admin">
+  <section class="panel">
+    <h2>比べる(エポック・LoRA の強さ)</h2>
     <label class="check"><input type="checkbox" id="cmpOn"> 比べて描く(同じシードで、選んだ LoRA × 強さを 1 組ずつ)</label>
     <div id="cmpBox" hidden>
       <div class="field"><label>比べる LoRA(途中経過と完成版)</label><div class="also" id="cmpLoras"></div></div>
       <div class="field"><label for="cmpStrengths">強さ(カンマ区切り)</label><input type="text" id="cmpStrengths" value="0.8" placeholder="例: 0.7, 0.8, 0.9"></div>
-      <div class="runs-note">枚数は 1 組あたりの枚数です(4 くらいがおすすめ)。シードが空なら、全部の組み合わせで同じシードを自動で決めます。「続けて描く」と「繰り返す回数」は使いません。</div>
-    </div>
-    <h2 style="margin-top:14px">コマンド</h2>
-    <div class="cmd" id="cmd">…</div>
-    <div class="err" id="err"></div>
-    <div class="actions sticky">
-      <button class="btn" id="copy">コマンドをコピー</button>
-      <button class="btn primary" id="generate">生成</button>
-      <button class="btn" id="stop" hidden>止める</button>
+      <div class="runs-note">オンのあいだは、② の「生成」で比べて描きます。枚数は 1 組あたりの枚数です(4 くらいがおすすめ)。「続けて描く」と「繰り返す回数」は使いません。</div>
     </div>
   </section>
-
   <section class="panel" id="studio">
     <h2>新しいキャラを作る</h2>
     <div class="row2">
@@ -263,7 +360,7 @@ details.paste select { max-width: 100%; min-width: 0; padding: 5px 8px; border: 
     <div class="err" id="newErr"></div>
 
     <h2 style="margin-top:18px">学習画像(<span id="trainChar">—</span>)<span id="trainCount" style="font-weight:400"></span></h2>
-    <div class="runs-note">上の「設定」で選んでいるキャラの train/ に入ります。自分で描いた・生成した、大人に見える画像だけを入れてください。</div>
+    <div class="runs-note">① で選んでいるキャラの train/ に入ります。自分で描いた・生成した、大人に見える画像だけを入れてください。</div>
     <div class="prow" style="display:flex;gap:8px;flex-wrap:wrap;margin:8px 0">
       <input type="file" id="trainFiles" accept="image/png,image/jpeg,image/webp" multiple>
       <button class="btn" id="trainUpload">入れる</button>
@@ -272,7 +369,7 @@ details.paste select { max-width: 100%; min-width: 0; padding: 5px 8px; border: 
     <div class="grid" id="trainGrid"></div>
 
     <h2 style="margin-top:18px">学習する</h2>
-    <div class="runs-note">学習のあいだは VRAM をたくさん使います。ほかの生成はできません。out of memory で止まったら、解像度を 896 や 768 に下げてください。</div>
+    <div class="runs-note">学習のあいだは VRAM をたくさん使います。ほかの生成はできません。out of memory で止まったら、解像度を 896 や 768 に下げてください。進み具合は ③ に出ます。</div>
     <div class="row2" style="margin-top:8px">
       <div class="field"><label for="trainDim">dim(画像が 10 枚以下なら 8)</label><select id="trainDim"><option value="16">16</option><option value="8">8</option></select></div>
       <div class="field"><label for="trainReso">解像度</label><select id="trainReso"><option>1024</option><option>896</option><option>768</option></select></div>
@@ -281,15 +378,15 @@ details.paste select { max-width: 100%; min-width: 0; padding: 5px 8px; border: 
     <div class="actions"><button class="btn" id="loraPrep">1. タグ付け</button><button class="btn primary" id="loraTrain">2. 学習</button></div>
     <div class="err" id="loraErr"></div>
   </section>
-
-  <section class="panel" id="results">
-    <h2>結果</h2>
-    <div class="status" id="status">まだ生成していません。</div>
-    <div class="log" id="log" hidden></div>
-    <div class="grid" id="grid"></div>
-    <div class="recent" id="recent"></div>
-  </section>
+</div>
 </main>
+
+<nav class="tabbar">
+  <button data-go="char"><span class="ic">👤</span>① キャラ</button>
+  <button data-go="scene"><span class="ic">✏️</span>② シーン</button>
+  <button data-go="result"><span class="ic">🖼️</span>③ 結果<span class="badge" id="runBadge" hidden></span></button>
+  <button data-go="admin"><span class="ic">⚙️</span>管理</button>
+</nav>
 
 <div class="editor" id="editor">
   <div class="box">
@@ -329,7 +426,7 @@ details.paste select { max-width: 100%; min-width: 0; padding: 5px 8px; border: 
 </div>
 <div class="lightbox" id="lightbox">
   <img alt="">
-  <div class="bar"><span id="lbSeed"></span><button class="btn" id="lbUse">このシードで描き直す</button><button class="btn primary" id="lbHires">高解像度で描き直す</button><button class="btn" id="lbClose">閉じる</button></div>
+  <div class="bar"><span id="lbSeed"></span><button class="btn" id="lbStar">★ 見本にする</button><button class="btn" id="lbUse">このシードで描き直す</button><button class="btn primary" id="lbHires">高解像度で描き直す</button><button class="btn" id="lbClose">閉じる</button></div>
 </div>
 <div class="toast" id="toast"></div>
 
@@ -400,7 +497,7 @@ function renderPalette() {
   if (!pal.children.length) pal.innerHTML = `<span class="empty" style="color:var(--sub)">見つかりません。組み合わせ欄の入力から、そのまま追加できます。</span>`;
 }
 function renderPresets() {
-  const box = $("#presets"); box.innerHTML = "<span style='font-size:12px;color:var(--sub);width:100%'>セット(まとめて入れる)</span>";
+  const box = $("#presets"); box.innerHTML = "";
   const mine = (TAGS.my_presets || []).map(p => ({ ...p, mine: true }));
   for (const p of [...mine, ...(TAGS.presets || [])]) {
     const b = document.createElement("button"); b.className = "preset" + (p.mine ? " mine" : ""); b.textContent = (p.mine ? "★ " : "") + p.ja;
@@ -423,6 +520,7 @@ function renderPresets() {
   sit.onclick = openSit; box.appendChild(sit);
   const save = document.createElement("button"); save.className = "saveset"; save.textContent = "＋ 今の内容をセットに登録";
   save.onclick = saveSet; box.appendChild(save);
+  renderMyList();
   const imp = document.createElement("button"); imp.className = "saveset"; imp.textContent = "コマンドから読み込む";
   imp.onclick = openImport; box.appendChild(imp);
 }
@@ -546,7 +644,6 @@ async function importFolder(folder) {
     if (!line) throw new Error();
     applyCommand(line);
   } catch { toast("このフォルダの prompt.txt を読み込めませんでした"); return; }
-  if (confirm("読み込みました。このままセットに登録しますか？")) saveSet();
 }
 function applyCommand(text, noConfirm) {
   const r = parseCommand(text);
@@ -635,7 +732,130 @@ function renderZones() {
   note.textContent = S.outfitMode === "default" ? `キャラの標準の服を使います: ${ch && ch.outfit ? ch.outfit : "(なし)"}`
     : S.outfitMode === "preset" ? `「${S.outfitPreset}」の服: ${outfits[S.outfitPreset]}(--outfit-preset ${S.outfitPreset})`
     : S.outfitMode === "nude" ? "服を着せません(--no-outfit)。" : "";
-  $(".chips", $(".zone[data-zone=outfit]")).hidden = S.outfitMode === "nude" || S.outfitMode === "preset";
+  $(".zone[data-zone=outfit]").hidden = S.outfitMode !== "custom";
+  renderHair(); renderHeader(); queueGallery();
+}
+
+// --- 画面(タブ)の切り替え -------------------------------------------------------
+const VIEWS = { char: "① キャラを選ぶ", scene: "② シーンを決める", result: "③ 結果", admin: "管理" };
+function showView(name) {
+  if (!VIEWS[name]) name = "char";
+  for (const v of $$(".view")) v.classList.toggle("active", v.id === "v-" + name);
+  for (const b of $$(".tabbar button")) b.setAttribute("aria-current", b.dataset.go === name ? "page" : "false");
+  $("#hTitle").textContent = VIEWS[name];
+  store.set("illustgen-ui:view", name);
+  window.scrollTo(0, 0);
+  if (name === "result") { loadRecent(); renderMyList(); }
+  if (name === "admin") loadTrain();
+}
+const outPath = rel => "/out/" + rel.split("/").map(encodeURIComponent).join("/");
+function renderHeader() {
+  const ch = currentChar(), b = $("#curChar"); if (!ch) { b.hidden = true; return; }
+  b.hidden = false; b.innerHTML = "";
+  const t = META.thumbs && META.thumbs[ch.id];
+  if (t) { const i = document.createElement("img"); i.src = outPath(t); i.alt = ""; b.appendChild(i); }
+  const ol = S.outfitMode === "preset" ? S.outfitPreset : { default: "いつもの服", nude: "全裸", custom: "指定" }[S.outfitMode];
+  const sp = document.createElement("span"); sp.textContent = `${ch.id}・${ol}${$("#hairstyle").value ? "・" + $("#hairstyle").value : ""}`;
+  b.appendChild(sp);
+}
+// ① キャラのカード
+function renderCharCards() {
+  const box = $("#charCards"); box.innerHTML = "";
+  for (const c of META.characters) {
+    const b = document.createElement("button"); b.className = "card" + (c.error ? " bad" : "");
+    b.setAttribute("aria-pressed", String(c.id === $("#character").value));
+    const t = META.thumbs && META.thumbs[c.id];
+    b.innerHTML = t ? `<img loading="lazy" alt="">` : `<div class="noimg">?</div>`;
+    if (t) b.querySelector("img").src = outPath(t);
+    const nm = document.createElement("div"); nm.className = "nm"; nm.textContent = c.id + (c.error ? "(YAML に誤り)" : ""); b.appendChild(nm);
+    if (c.error) b.title = c.error;
+    b.onclick = () => { if ($("#character").value !== c.id) { $("#character").value = c.id; $("#character").onchange(); } renderCharCards(); };
+    box.appendChild(b);
+  }
+  if (!META.characters.length) box.innerHTML = `<span class="empty-note">characters/ にキャラがありません。「管理」で作れます。</span>`;
+}
+// ① 髪型のボタン(中身は隠した #hairstyle に入れる)
+function renderHair() {
+  const ch = currentChar(), box = $("#hairBtns"); box.innerHTML = "";
+  const cur = $("#hairstyle").value;
+  for (const name of ["", ...((ch && ch.hairstyles) || [])]) {
+    const b = document.createElement("button"); b.textContent = name ? "💇 " + name : "いつもの髪型";
+    b.setAttribute("aria-pressed", String(name === cur));
+    b.onclick = () => { $("#hairstyle").value = name; changed(); };
+    box.appendChild(b);
+  }
+}
+// ① この組み合わせの絵
+let galKey = "", galTimer = null;
+function queueGallery() {
+  const ch = currentChar(); if (!ch) return;
+  const key = [ch.id, S.outfitMode === "preset" ? S.outfitPreset : S.outfitMode, $("#hairstyle").value].join("/");
+  if (key === galKey) return;
+  galKey = key; clearTimeout(galTimer); galTimer = setTimeout(loadGallery, 150);
+}
+async function loadGallery() {
+  const [cid, outfit, hair] = galKey.split("/");
+  const ol = { default: "いつもの服", nude: "全裸", custom: "指定した服" }[outfit] || "👗 " + outfit;
+  $("#galKey").textContent = `${cid}・${ol}・${hair || "いつもの髪型"}`;
+  try {
+    const j = await api(`/api/gallery?char=${encodeURIComponent(cid)}&outfit=${encodeURIComponent(outfit)}&hair=${encodeURIComponent(hair)}`);
+    if (j.key !== galKey) return;
+    $("#galSamples").innerHTML = ""; $("#galMatches").innerHTML = "";
+    showImages(j.samples, $("#galSamples")); showImages(j.matches, $("#galMatches"));
+    $("#galSamples").hidden = !j.samples.length;
+    $("#galEmpty").hidden = !!(j.samples.length || j.matches.length);
+  } catch {}
+}
+// 見本(★)
+let SAMPLES = new Set();
+async function toggleSample(rel) {
+  const on = !SAMPLES.has(rel);
+  try {
+    SAMPLES = new Set((await api("/api/samples", { image: rel, on })).samples);
+    toast(on ? "見本にしました(① の上に並びます)" : "見本から外しました");
+    for (const f of $$("figure[data-rel]")) f.classList.toggle("star", SAMPLES.has(f.dataset.rel));
+    $("#lbStar").textContent = SAMPLES.has(rel) ? "★ 見本から外す" : "☆ 見本にする";
+    try { META = { ...META, ...(await api("/api/meta")) }; } catch {}
+    renderCharCards(); renderHeader(); galKey = ""; queueGallery();
+  } catch (e) { toast(e.message); }
+}
+// ③ 登録したセットの一覧
+function renderMyList() {
+  const box = $("#myList"); box.innerHTML = "";
+  const mine = TAGS.my_presets || [];
+  if (!mine.length) { box.innerHTML = `<span class="empty-note">まだありません。</span>`; return; }
+  for (const p of mine) {
+    const it = document.createElement("div"); it.className = "it";
+    it.innerHTML = `<div class="nm"><b></b><small></small></div><button class="btn" data-a="use">使う</button><button class="btn" data-a="ren">名前</button><button class="btn" data-a="del">消す</button>`;
+    it.querySelector("b").textContent = "★ " + p.ja;
+    it.querySelector("small").textContent = (p.no_outfit ? "全裸・" : p.outfit_preset ? `👗${p.outfit_preset}・` : p.outfit ? "服を指定・" : "") + p.scene;
+    it.querySelector("[data-a=use]").onclick = () => {
+      if ((S.scene.length || S.negative.length) && !confirm(`「${p.ja}」で今の欄を置きかえますか？`)) return;
+      usePreset(p); showView("scene");
+    };
+    it.querySelector("[data-a=ren]").onclick = async () => {
+      const to = (prompt("新しい名前", p.ja) || "").trim(); if (!to || to === p.ja) return;
+      try { TAGS.my_presets = (await api("/api/presets/rename", { ja: p.ja, to })).my_presets; renderPresets(); toast("名前を変えました"); }
+      catch (e) { toast(e.message); }
+    };
+    it.querySelector("[data-a=del]").onclick = async () => {
+      if (!confirm(`自分のセット「${p.ja}」を消しますか？`)) return;
+      try { TAGS.my_presets = (await api("/api/presets/delete", { ja: p.ja })).my_presets; renderPresets(); toast("消しました"); }
+      catch (e) { toast(e.message); }
+    };
+    box.appendChild(it);
+  }
+}
+// ③ フォルダのプロンプトを、今の欄を変えずにセットとして登録する
+async function registerFolder(folder) {
+  try {
+    const r = await fetch(outPath(folder) + "/prompt.txt");
+    const line = r.ok ? (await r.text()).split("\n").find(l => l.startsWith("python -m illustgen")) : null;
+    if (!line) throw new Error();
+    $("#sitText").value = line;
+    $("#sitName").value = (parseCommand(line).name || folder.split("/").pop().replace(/^\d{8}-\d{6}_(r18_)?/, "")).slice(0, 40);
+    $("#sitOutfit").value = "auto"; openSit();
+  } catch { toast("このフォルダの prompt.txt を読み込めませんでした"); }
 }
 
 // --- ドラッグ(マウスとタッチ) -------------------------------------------
@@ -830,7 +1050,8 @@ function showImages(list, container) {
     const f = document.createElement("figure"); f.dataset.rel = rel;
     const seed = (rel.split("/").pop().match(/^(\d+)_/) || [])[1] || "";
     f.innerHTML = `<img loading="lazy" alt=""><figcaption></figcaption>`;
-    f.querySelector("img").src = "/out/" + rel.split("/").map(encodeURIComponent).join("/");
+    f.querySelector("img").src = outPath(rel);
+    f.classList.toggle("star", SAMPLES.has(rel));
     f.querySelector("figcaption").textContent = seed ? "seed " + seed : rel.split("/").pop();
     f.onclick = () => openLightbox(rel, seed);
     container.appendChild(f);
@@ -839,11 +1060,15 @@ function showImages(list, container) {
 async function generate() {
   try {
     const j = await api("/api/generate", buildState());
-    jobId = j.id; $("#generate").disabled = true; $("#stop").hidden = false;
+    jobId = j.id; running(true);
     $("#status").textContent = j.runs > 1 ? `生成を始めました(全部で ${j.runs} 回)…` : "生成を始めました…"; $("#log").hidden = false; $("#log").textContent = ""; $("#grid").innerHTML = ""; $("#grid").classList.remove("grouped");
-    $("#results").scrollIntoView({ behavior: "smooth", block: "start" });
+    showView("result");
     poll();
   } catch (e) { $("#err").textContent = e.message; toast("生成できませんでした"); }
+}
+function running(on, badge) {
+  $("#generate").disabled = on; $("#stop").hidden = !on; $("#stop2").hidden = !on;
+  $("#runBadge").hidden = !on || !badge; if (badge) $("#runBadge").textContent = badge;
 }
 async function poll() {
   clearTimeout(pollTimer);
@@ -858,28 +1083,29 @@ async function poll() {
       const msg = { running: `${j.current}中…(ログを見てください)`, done: `${j.current}が終わりました。` + (j.current === "タグ付け" ? "続けて「2. 学習」を押してください。" : "途中経過を比べてから、YAML の lora: に書き足してください。"), error: `${j.current}が途中で止まりました。下のログを見てください。`, stopped: "止めました。" }[j.status];
       $("#status").textContent = msg; $("#log").textContent = j.log.join("\n"); $("#log").scrollTop = 1e9;
       if (j.status === "running") { pollTimer = setTimeout(poll, 3000); return; }
-      $("#generate").disabled = false; $("#stop").hidden = true; jobId = null; loadTrain(); return;
+      running(false); jobId = null; loadTrain(); return;
     }
     const label = { running: `生成中… ${who}${j.progress}${left}`, done: `できました(${j.images.length} 枚)${j.folder ? " → outputs/" + j.folder : ""}`, error: j.steps > 1 ? `終わりました。${j.failed} 回が途中で止まりました。ログを見てください(できた画像 ${j.images.length} 枚)。` : "止まりました。下のログを見てください。", stopped: "止めました。" }[j.status];
     $("#status").textContent = label;
     $("#status").style.whiteSpace = "pre-line";
     setTitle(j.status === "running" ? `(${j.done}/${j.total}) ` : "");
-    if (j.status === "running") { pollTimer = setTimeout(poll, 1500); return; }
+    if (j.status === "running") { running(true, j.total ? `${j.done}/${j.total}` : "…"); pollTimer = setTimeout(poll, 1500); return; }
   } catch (e) { $("#status").textContent = e.message; }
-  $("#generate").disabled = false; $("#stop").hidden = true; jobId = null; loadRecent();
+  running(false); jobId = null; loadRecent();
+  try { META = { ...META, ...(await api("/api/meta")) }; renderCharCards(); renderHeader(); galKey = ""; queueGallery(); } catch {}
 }
 function fmtTime(sec) {
   if (sec < 60) return `${sec} 秒`;
   const m = Math.round(sec / 60);
   return m < 60 ? `${m} 分` : `${Math.floor(m / 60)} 時間 ${m % 60} 分`;
 }
-function setTitle(prefix) { document.title = prefix + "プロンプト組み立て"; }
+function setTitle(prefix) { document.title = prefix + "イラスト生成"; }
 async function attachRunning() {
   // ほかの機器や、前に開いていた画面で始めた生成があれば、その様子を表示する
   try {
     const j = await api("/api/job/current");
     if (j.id && j.status === "running") {
-      jobId = j.id; $("#generate").disabled = true; $("#stop").hidden = false; $("#log").hidden = false;
+      jobId = j.id; running(true); $("#log").hidden = false;
       poll();
     }
   } catch {}
@@ -927,7 +1153,7 @@ async function createChar() {
     META = await api("/api/meta");
     const sel = $("#character");
     sel.innerHTML = META.characters.map(c => `<option value="${c.id}">${c.id}${c.error ? "(YAML に誤り)" : ""}</option>`).join("");
-    sel.value = id; sel.onchange(); toast(`${id} を作りました`);
+    sel.value = id; sel.onchange(); renderCharCards(); toast(`${id} を作りました`);
     $("#studio").scrollIntoView({ behavior: "smooth", block: "start" });
   } catch (e) { $("#newErr").textContent = e.message; }
 }
@@ -938,23 +1164,28 @@ async function startLora(kind) {
   try {
     const j = await api(kind === "prep" ? "/api/lora/prep" : "/api/lora/train",
       { character: id, keep_hairstyle: $("#trainKeepHair").checked, dim: $("#trainDim").value, resolution: $("#trainReso").value });
-    jobId = j.id; $("#generate").disabled = true; $("#stop").hidden = false; $("#log").hidden = false; $("#log").textContent = "";
-    $("#grid").innerHTML = ""; $("#results").scrollIntoView({ behavior: "smooth", block: "start" }); poll();
+    jobId = j.id; running(true); $("#log").hidden = false; $("#log").textContent = "";
+    $("#grid").innerHTML = ""; showView("result"); poll();
   } catch (e) { $("#loraErr").textContent = e.message; }
 }
 
 async function loadRecent() {
-  const id = $("#character").value; const box = $("#recent"); box.innerHTML = "";
+  const id = $("#character").value; const box = $("#recent"); box.innerHTML = ""; $("#recentChar").textContent = id || "—";
   if (!id) return;
   try {
     const j = await api("/api/recent?char=" + encodeURIComponent(id));
     for (const r of j.runs) {
       if (!r.images.length) continue;
-      const h = document.createElement("h3"); h.textContent = r.folder + " ";
-      const ib = document.createElement("button"); ib.className = "saveset"; ib.textContent = "このタグを読み込む";
-      ib.onclick = () => importFolder(r.folder); h.appendChild(ib); box.appendChild(h);
+      const h = document.createElement("div"); h.className = "rh";
+      const t = document.createElement("h3"); t.textContent = r.folder; h.appendChild(t);
+      const reg = document.createElement("button"); reg.className = "saveset"; reg.textContent = "★ このプロンプトを登録";
+      reg.onclick = () => registerFolder(r.folder);
+      const ib = document.createElement("button"); ib.className = "saveset"; ib.textContent = "② に読み込む";
+      ib.onclick = async () => { await importFolder(r.folder); showView("scene"); };
+      h.append(reg, ib); box.appendChild(h);
       const g = document.createElement("div"); g.className = "grid"; box.appendChild(g); showImages(r.images.slice(0, 12), g);
     }
+    if (!box.children.length) box.innerHTML = `<span class="empty-note">まだ結果がありません。</span>`;
   } catch {}
 }
 // --- キャラの YAML を編集する ------------------------------------------------------
@@ -980,7 +1211,7 @@ async function afterYamlSaved(msg) {
   const keep = buildState();
   fillSelects();
   $("#hairstyle").value = keep.hairstyle || "";
-  applyDefaults(); changed(); toast(msg);
+  applyDefaults(); renderCharCards(); galKey = ""; changed(); toast(msg);
 }
 async function saveYaml() {
   try {
@@ -1019,9 +1250,11 @@ async function hiresRedo(rel, seed) {
 function openLightbox(rel, seed) {
   const lb = $("#lightbox"); $("img", lb).src = "/out/" + rel.split("/").map(encodeURIComponent).join("/");
   $("#lbSeed").textContent = seed ? "seed " + seed : ""; $("#lbUse").hidden = !seed;
+  $("#lbStar").textContent = SAMPLES.has(rel) ? "★ 見本から外す" : "☆ 見本にする";
+  $("#lbStar").onclick = () => toggleSample(rel);
   $("#lbHires").hidden = !seed;
   $("#lbHires").onclick = () => { lb.classList.remove("open"); hiresRedo(rel, seed); };
-  $("#lbUse").onclick = () => { $("#seed").value = seed; $("#count").value = 1; lb.classList.remove("open"); changed(); toast(`seed ${seed} を入れました(1 枚)`); };
+  $("#lbUse").onclick = () => { $("#seed").value = seed; $("#count").value = 1; lb.classList.remove("open"); changed(); showView("scene"); toast(`seed ${seed} を入れました(1 枚)`); };
   lb.classList.add("open");
 }
 
@@ -1034,14 +1267,18 @@ async function init() {
   const sel = $("#character");
   sel.innerHTML = META.characters.map(c => `<option value="${c.id}">${c.id}${c.error ? "(YAML に誤り)" : ""}</option>`).join("");
   if (!META.characters.length) $("#err").textContent = "characters/ にキャラがありません。";
+  SAMPLES = new Set(META.samples || []);
   const last = store.get("illustgen-ui:last");
   if (last && META.characters.some(c => c.id === last)) sel.value = last;
   loadLocal(sel.value);
-  renderTabs(); renderPalette(); renderPresets(); changed(); loadRecent(); attachRunning();
+  renderTabs(); renderPalette(); renderPresets(); renderCharCards(); changed(); attachRunning();
+  for (const b of $$("[data-go]")) b.onclick = () => showView(b.dataset.go);
+  $("#curChar").onclick = () => showView("char");
+  $("#stop2").onclick = stopJob;
+  showView(store.get("illustgen-ui:view") || "char");
   document.addEventListener("visibilitychange", () => { if (!document.hidden && !jobId) attachRunning(); });
 
-  sel.onchange = () => { S.scene = []; S.outfit = []; S.negative = []; S.outfitMode = "default"; $("#name").value = ""; loadLocal(sel.value); changed(); loadRecent(); loadTrain(); };
-  loadTrain();
+  sel.onchange = () => { S.scene = []; S.outfit = []; S.negative = []; S.outfitMode = "default"; S.outfitPreset = ""; $("#name").value = ""; loadLocal(sel.value); renderCharCards(); changed(); loadRecent(); loadTrain(); };
   $("#newTemplate").onclick = async () => {
     const id = $("#newId").value.trim() || "newchar";
     try { $("#newYaml").value = (await api("/api/character/template?char=" + encodeURIComponent(id))).text; } catch (e) { $("#newErr").textContent = e.message; }
@@ -1051,7 +1288,7 @@ async function init() {
   $("#loraPrep").onclick = () => startLora("prep"); $("#loraTrain").onclick = () => startLora("train");
   for (const id of ["hairstyle", "lora", "style", "loraStrength", "styleStrength", "cfg", "count", "seed", "name", "r18", "repeat", "avoidOutfit", "hires", "size", "cmpStrengths"]) $("#" + id).addEventListener("input", changed);
   $("#search").addEventListener("input", renderPalette);
-  for (const b of $$("#outfitMode button")) b.onclick = () => { S.outfitMode = b.dataset.mode; changed(); };
+  for (const b of $$("#outfitMode button")) b.onclick = () => { S.outfitMode = b.dataset.mode; S.outfitPreset = ""; changed(); };
   for (const b of $$(".clear")) b.onclick = ev => { ev.stopPropagation(); S[b.dataset.zone] = []; changed(); };
   for (const b of $$("[data-reset]")) b.onclick = () => {
     const d = charDefaults(currentChar()), k = b.dataset.reset;
