@@ -126,6 +126,11 @@ section.panel h2 { font-size: 14px; margin: 0 0 8px; color: var(--sub); font-wei
 .zchip .lbl { display: flex; flex-direction: column; line-height: 1.2; padding-right: 2px; }
 .zchip .lbl .ja { font-size: 13px; font-weight: 600; }
 .zchip .lbl .en { font-size: 10.5px; color: var(--sub); }
+.zchip .lbl { cursor: pointer; }
+.zchip .lbl .en.todo { color: var(--accent); opacity: .8; }
+.jaCands { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 6px; }
+.jaCands:empty { display: none; }
+.jaCands .saveset { font-size: 12px; }
 .zchip .w { font-variant-numeric: tabular-nums; font-size: 12px; min-width: 2.2em; text-align: center; }
 .zchip.weighted .w { color: var(--accent); font-weight: 700; }
 .zchip button { border: 0; background: transparent; cursor: pointer; padding: 2px 5px; border-radius: 6px; font-size: 14px; line-height: 1; color: var(--sub); }
@@ -262,17 +267,20 @@ details.paste select { max-width: 100%; min-width: 0; padding: 5px 8px; border: 
     <div class="zone" data-zone="scene">
       <div class="zone-head"><span class="title">シーン</span><span class="hint">ポーズ・表情・構図など(-s)</span><span class="spacer"></span><button class="btn clear" data-zone="scene">空にする</button></div>
       <div class="chips"></div>
-      <div class="addrow"><input placeholder="タグを書いて追加(カンマ区切りで複数)"><button>追加</button></div>
+      <div class="addrow"><input placeholder="タグを追加(日本語でも可・カンマで複数)"><button>追加</button></div>
+      <div class="jaCands"></div>
     </div>
     <div class="zone" data-zone="outfit">
       <div class="zone-head"><span class="title">服装(指定)</span><span class="hint">①で「指定」を選んだときの服</span><span class="spacer"></span><button class="btn clear" data-zone="outfit">空にする</button></div>
       <div class="chips"></div>
-      <div class="addrow"><input placeholder="服装のタグを追加"><button>追加</button></div>
+      <div class="addrow"><input placeholder="服装のタグを追加(日本語でも可)"><button>追加</button></div>
+      <div class="jaCands"></div>
     </div>
     <div class="zone" data-zone="negative">
       <div class="zone-head"><span class="title">ネガティブ</span><span class="hint">描かせたくないもの</span><span class="spacer"></span><button class="btn clear" data-zone="negative">空にする</button></div>
       <div class="chips"></div>
-      <div class="addrow"><input placeholder="描かせたくないタグを追加"><button>追加</button></div>
+      <div class="addrow"><input placeholder="描かせたくないタグを追加(日本語でも可)"><button>追加</button></div>
+      <div class="jaCands"></div>
     </div>
   </section>
   <section class="panel" id="palettePanel">
@@ -424,6 +432,21 @@ details.paste select { max-width: 100%; min-width: 0; padding: 5px 8px; border: 
     </div>
   </div>
 </div>
+<div class="editor" id="lblDlg">
+  <div class="box" style="width:min(480px,100%)">
+    <h3>日本語の名前(説明)</h3>
+    <div class="hint">絵のモデルは英語のタグしかわからないので、プロンプトは英語のままです。ここで付けた名前は表示用で、タグ置き場の「★ 自分の辞書」にも並びます。欄に日本語で書いたときも、この名前で英語のタグに変わります。</div>
+    <code id="lblTag" style="font-size:14px;word-break:break-all"></code>
+    <div class="hint" id="lblDict"></div>
+    <input type="text" id="lblText" maxlength="40" placeholder="例: 乳首まる見え" style="padding:8px;border:1px solid var(--line);border-radius:8px;background:var(--bg)">
+    <div class="err" id="lblErr"></div>
+    <div class="row">
+      <button class="btn primary" id="lblSave">保存</button>
+      <button class="btn" id="lblDel">名前を消す</button>
+      <span style="flex:1"></span><button class="btn" id="lblClose">閉じる</button>
+    </div>
+  </div>
+</div>
 <div class="lightbox" id="lightbox">
   <img alt="">
   <div class="bar"><span id="lbSeed"></span><button class="btn" id="lbStar">★ 見本にする</button><button class="btn" id="lbUse">このシードで描き直す</button><button class="btn primary" id="lbHires">高解像度で描き直す</button><button class="btn" id="lbClose">閉じる</button></div>
@@ -441,7 +464,10 @@ const store = {
 let META = { characters: [], styles: [], loras: [] };
 let TAGS = { categories: [], presets: [] };
 const JA = new Map(), JA_NEG = new Map();   // tag -> 日本語(ネガティブ欄は別の言い方)
-const label = (zone, tag) => (zone === "negative" && JA_NEG.get(tag.toLowerCase())) || JA.get(tag.toLowerCase()) || JA_NEG.get(tag.toLowerCase());
+let MY = new Map();   // 自分で付けた日本語の名前(tag -> 日本語)。PC の my_labels.yaml に保存
+// 日本語の名前: 自分の名前 → 辞書。「〜を描かない」のようなネガティブ用の言い方は、ネガティブ欄でだけ使う
+const label = (zone, tag) => { const k = tag.toLowerCase(); return MY.get(k) || (zone === "negative" ? JA_NEG.get(k) || JA.get(k) : JA.get(k)); };
+const hasJa = t => /[\u3040-\u30ff\u3400-\u9fff\uff66-\uff9f]/.test(t);
 const S = { scene: [], outfit: [], negative: [], outfitMode: "default", outfitPreset: "" };
 let activeZone = "scene", currentTab = null, jobId = null, pollTimer = null;
 
@@ -469,9 +495,14 @@ function parseTags(text) {
 const fmt = c => (Math.abs(c.w - 1) < 1e-6 ? c.tag : `(${c.tag}:${+c.w.toFixed(2)})`);
 
 // --- タグ置き場 ---------------------------------------------------------
+function myCat() {
+  return { id: "mine", ja: "★ 自分の辞書", zone: "", tags: [...MY].map(([tag, ja]) => ({ tag, ja })).sort((a, b) => a.ja.localeCompare(b.ja, "ja")) };
+}
+const allCats = () => [...(MY.size ? [myCat()] : []), ...TAGS.categories];
 function renderTabs() {
   const tabs = $("#tabs"); tabs.innerHTML = "";
-  for (const cat of TAGS.categories) {
+  if (!allCats().some(c => c.id === currentTab)) currentTab = TAGS.categories[0] && TAGS.categories[0].id;
+  for (const cat of allCats()) {
     const b = document.createElement("button");
     b.className = "tab"; b.textContent = cat.ja; b.setAttribute("role", "tab");
     b.setAttribute("aria-selected", String(cat.id === currentTab));
@@ -482,7 +513,7 @@ function renderTabs() {
 function renderPalette() {
   const pal = $("#palette"); pal.innerHTML = "";
   const q = $("#search").value.trim().toLowerCase();
-  const cats = q ? TAGS.categories : TAGS.categories.filter(c => c.id === currentTab);
+  const cats = q ? allCats() : allCats().filter(c => c.id === currentTab);
   for (const cat of cats) for (const t of cat.tags) {
     if (q && !(t.ja.toLowerCase().includes(q) || t.tag.toLowerCase().includes(q))) continue;
     const el = document.createElement("div");
@@ -707,7 +738,10 @@ function renderZones() {
         <button data-a="down" title="弱く">−</button><span class="w"></span><button data-a="up" title="強く">＋</button><button data-a="del" title="消す">×</button>`;
       const ja = label(zone, c.tag);
       el.querySelector(".ja").textContent = ja || c.tag;
-      el.querySelector(".en").textContent = ja ? c.tag : "";
+      el.querySelector(".en").textContent = ja ? c.tag : "✎ 名前を付ける";
+      el.querySelector(".en").classList.toggle("todo", !ja);
+      el.querySelector(".lbl").title = "タップで日本語の名前を付ける";
+      el.querySelector(".lbl").addEventListener("click", () => { if (Date.now() - lastDragEnd > 400) openLabel(c.tag, zone); });
       el.querySelector(".w").textContent = c.w.toFixed(1);
       el.querySelector("[data-a=down]").onclick = () => { c.w = Math.max(0.5, +(c.w - 0.1).toFixed(2)); changed(); };
       el.querySelector("[data-a=up]").onclick = () => { c.w = Math.min(2, +(c.w + 0.1).toFixed(2)); changed(); };
@@ -734,6 +768,61 @@ function renderZones() {
     : S.outfitMode === "nude" ? "服を着せません(--no-outfit)。" : "";
   $(".zone[data-zone=outfit]").hidden = S.outfitMode !== "custom";
   renderHair(); renderHeader(); queueGallery();
+}
+
+// --- 自分で付ける日本語の名前 -------------------------------------------------------
+function openLabel(tag, zone) {
+  $("#lblTag").textContent = tag; $("#lblErr").textContent = "";
+  const dict = zone === "negative" ? JA_NEG.get(tag.toLowerCase()) || JA.get(tag.toLowerCase()) : JA.get(tag.toLowerCase());
+  $("#lblDict").textContent = dict ? `辞書の名前: ${dict}` : "辞書にないタグです。";
+  $("#lblText").value = MY.get(tag.toLowerCase()) || "";
+  $("#lblDel").hidden = !MY.has(tag.toLowerCase());
+  $("#lblDlg").dataset.tag = tag; $("#lblDlg").classList.add("open");
+  setTimeout(() => $("#lblText").focus(), 100);
+}
+async function saveLabel(ja) {
+  try {
+    const j = await api("/api/labels", { tag: $("#lblDlg").dataset.tag, ja });
+    MY = new Map(Object.entries(j.my_labels || {}));
+    $("#lblDlg").classList.remove("open"); renderTabs(); renderPalette(); renderZones();
+    toast(ja ? `「${ja}」と名前を付けました` : "名前を消しました");
+  } catch (e) { $("#lblErr").textContent = e.message; }
+}
+// 日本語で書いたタグを、辞書(自分の名前 → tags.yaml)で英語のタグに変える
+function findJa(text, zone) {
+  const q = text.trim(); if (!q) return { exact: null, cands: [] };
+  const dicts = [[...MY].map(([tag, ja]) => ({ tag, ja }))];
+  const catTags = cats => cats.flatMap(c => c.tags.map(t => ({ tag: t.tag, ja: t.ja })));
+  const neg = TAGS.categories.filter(c => c.zone === "negative"), pos = TAGS.categories.filter(c => c.zone !== "negative");
+  // ネガティブ欄はネガティブ用の辞書を先に。シーン・服装の欄では「〜を描かない」の辞書は使わない
+  dicts.push(...(zone === "negative" ? [catTags(neg), catTags(pos)] : [catTags(pos)]));
+  const all = dicts.flat();
+  const exact = all.find(t => t.ja === q) || null;
+  const seen = new Set(), cands = [];
+  for (const t of all) if ((t.ja.includes(q) || q.includes(t.ja)) && !seen.has(t.tag)) { seen.add(t.tag); cands.push(t); if (cands.length >= 8) break; }
+  return { exact, cands };
+}
+function addTyped(zoneEl, text) {
+  const zone = zoneEl.dataset.zone, box = $(".jaCands", zoneEl); box.innerHTML = "";
+  const missing = [];
+  for (const c of parseTags(text)) {
+    if (!hasJa(c.tag)) { addChip(zone, c); continue; }
+    const { exact, cands } = findJa(c.tag, zone);
+    if (exact) { addChip(zone, { tag: exact.tag, w: c.w }); continue; }
+    missing.push(c.tag);
+    if (cands.length) {
+      const h = document.createElement("span"); h.className = "hint"; h.textContent = `「${c.tag}」の候補:`; box.appendChild(h);
+      for (const t of cands) {
+        const b = document.createElement("button"); b.className = "saveset"; b.textContent = `${t.ja}(${t.tag})`;
+        b.onclick = () => { addChip(zone, { tag: t.tag, w: c.w }); b.remove(); };
+        box.appendChild(b);
+      }
+    }
+  }
+  if (missing.length && !box.children.length) {
+    box.innerHTML = `<span class="hint"></span>`;
+    box.firstChild.textContent = `「${missing.join("、")}」は辞書にありません。日本語は絵に効かないので、英語のタグを入れてから、タグの名前をタップして日本語の名前を付けてください。`;
+  }
 }
 
 // --- 画面(タブ)の切り替え -------------------------------------------------------
@@ -902,7 +991,9 @@ function insertIndex(zoneEl, x, y) {
   }
   return chips.length;
 }
+let lastDragEnd = 0;
 function endDrag(ev, d) {
+  lastDragEnd = Date.now();
   d.ghost.remove(); clearOver();
   if (d.info.el) d.info.el.classList.remove("placeholder");
   const z = zoneAt(ev.clientX, ev.clientY);
@@ -1263,6 +1354,11 @@ async function init() {
   try { [META, TAGS] = await Promise.all([api("/api/meta"), api("/api/tags")]); }
   catch (e) { $("#err").textContent = "読み込めませんでした: " + e.message; return; }
   for (const cat of TAGS.categories) for (const t of cat.tags) (cat.zone === "negative" ? JA_NEG : JA).set(t.tag.toLowerCase(), t.ja);
+  MY = new Map(Object.entries(TAGS.my_labels || {}));
+  $("#lblSave").onclick = () => saveLabel($("#lblText").value.trim());
+  $("#lblDel").onclick = () => saveLabel("");
+  $("#lblClose").onclick = () => $("#lblDlg").classList.remove("open");
+  $("#lblText").addEventListener("keydown", ev => { if (ev.key === "Enter") saveLabel($("#lblText").value.trim()); });
   currentTab = TAGS.categories[0] && TAGS.categories[0].id;
   const sel = $("#character");
   sel.innerHTML = META.characters.map(c => `<option value="${c.id}">${c.id}${c.error ? "(YAML に誤り)" : ""}</option>`).join("");
@@ -1300,7 +1396,7 @@ async function init() {
   for (const z of $$(".zone")) {
     z.addEventListener("click", ev => { if (ev.target.closest("button, input")) return; activeZone = z.dataset.zone; renderZones(); });
     const input = $(".addrow input", z), btn = $(".addrow button", z);
-    const add = () => { for (const c of parseTags(input.value)) addChip(z.dataset.zone, c); input.value = ""; };
+    const add = () => { addTyped(z, input.value); input.value = ""; };
     btn.onclick = add; input.addEventListener("keydown", ev => { if (ev.key === "Enter") add(); });
     input.addEventListener("focus", () => { activeZone = z.dataset.zone; renderZones(); });
   }

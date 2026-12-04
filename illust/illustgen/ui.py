@@ -133,6 +133,31 @@ def delete_my_preset(path: Path, name: str) -> list[dict]:
     return presets
 
 
+# --- 自分で付けたタグの日本語の名前(illust/my_labels.yaml。git には入れない) -----------------
+def load_my_labels(path: Path) -> dict[str, str]:
+    try:
+        data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+    except (OSError, yaml.YAMLError):
+        return {}
+    return {str(k): str(v) for k, v in data.items() if v} if isinstance(data, dict) else {}
+
+
+def save_my_label(path: Path, tag: str, ja: str) -> dict[str, str]:
+    tag = _plain(str(tag or ""))
+    ja = re.sub(r"\s+", " ", str(ja or "")).strip()
+    if not tag or len(tag) > 100:
+        raise UIError("タグが空か、長すぎます。")
+    if len(ja) > 40:
+        raise UIError("日本語の名前は 40 文字までにしてください。")
+    labels = load_my_labels(path)
+    if ja:
+        labels[tag] = ja
+    else:
+        labels.pop(tag, None)   # 空なら名前を消す
+    path.write_text(yaml.safe_dump(labels, allow_unicode=True, sort_keys=True), encoding="utf-8")
+    return labels
+
+
 def rename_my_preset(path: Path, name: str, new: str) -> list[dict]:
     new = str(new or "").strip()
     if not new or len(new) > 40:
@@ -681,6 +706,7 @@ class App:
         self.out_root = out_dir or (root / "outputs")
         self.presets_path = root / "my_presets.yaml"
         self.samples_path = root / "ui_samples.yaml"
+        self.labels_path = root / "my_labels.yaml"
         self._info_cache: dict[str, tuple[float, dict]] = {}
         self.jobs: dict[str, Job] = {}
         self.lock = threading.Lock()
@@ -864,7 +890,8 @@ def make_handler(app: App, allowed_hosts: set[str] | None):
                 return self._json(app.gallery(q.get("char", [""])[0], q.get("outfit", ["default"])[0] or "default",
                                               q.get("hair", [""])[0]))
             if path == "/api/tags":
-                return self._json({**load_tags(), "my_presets": load_my_presets(app.presets_path)})
+                return self._json({**load_tags(), "my_presets": load_my_presets(app.presets_path),
+                                   "my_labels": load_my_labels(app.labels_path)})
             if path == "/api/character/template":
                 cid = parse_qs(url.query).get("char", ["newchar"])[0]
                 return self._json({"text": template_yaml(cid if NEW_ID.match(cid or "") else "newchar")})
@@ -953,6 +980,13 @@ def make_handler(app: App, allowed_hosts: set[str] | None):
                 except safety.SafetyError as e:
                     return self._error(f"[安全チェック] {e}")
                 return self._json(out)
+            if path == "/api/labels":
+                try:
+                    with app.lock:
+                        labels = save_my_label(app.labels_path, state.get("tag"), state.get("ja"))
+                except UIError as e:
+                    return self._error(str(e))
+                return self._json({"my_labels": labels})
             if path == "/api/samples":
                 try:
                     samples = app.set_sample(state.get("image"), bool(state.get("on")))

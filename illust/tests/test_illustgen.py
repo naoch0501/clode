@@ -655,6 +655,9 @@ def test_ui_server(tmp_path):
         assert get("/icon-180.png").read()[:4] == b"\x89PNG" and get("/icon-512.png").read()[:4] == b"\x89PNG"
         meta = json.loads(get("/api/meta").read())
         assert [c["id"] for c in meta["characters"]] == ["suu"] and meta["styles"][0]["id"] == "fav"
+        assert json.loads(post("/api/labels", {"tag": "nipples exposed", "ja": "乳首まる見え"}).read()) == \
+            {"my_labels": {"nipples exposed": "乳首まる見え"}}
+        assert json.loads(get("/api/tags").read())["my_labels"] == {"nipples exposed": "乳首まる見え"}
         r = json.loads(post("/api/command", {"character": "suu", "scene": [{"tag": "smile", "w": 1.2}]}).read())
         assert "(smile:1.2)" in r["command"] and r["weighted"] == 1
         assert get("/out/suu/run1/5_0.png").read()[:4] == b"\x89PNG"
@@ -723,6 +726,19 @@ def test_ui_gallery_and_samples(tmp_path):
     for bad in ("../secret.png", "suu/20260102-000000_b/prompt.txt", "suu/nothing.png"):
         with pytest.raises(ui.UIError):
             app.set_sample(bad, True)
+
+
+def test_my_labels(tmp_path):
+    from illustgen import ui
+    path = tmp_path / "my_labels.yaml"
+    assert ui.load_my_labels(path) == {}
+    assert ui.save_my_label(path, "Nipples Exposed", " 乳首  まる見え ") == {"nipples exposed": "乳首 まる見え"}
+    ui.save_my_label(path, "(panties around ankles:1.3)", "足首にパンツ")
+    assert ui.load_my_labels(path) == {"nipples exposed": "乳首 まる見え", "panties around ankles": "足首にパンツ"}
+    assert ui.save_my_label(path, "nipples exposed", "") == {"panties around ankles": "足首にパンツ"}   # 空なら消す
+    for tag, ja in (("", "x"), ("smile", "あ" * 41), ("x" * 101, "あ")):
+        with pytest.raises(ui.UIError):
+            ui.save_my_label(path, tag, ja)
 
 
 def test_rename_my_preset(tmp_path):
