@@ -915,6 +915,33 @@ def test_ui_size(tmp_path):
             ui.build_args({"character": "suu", "scene": "smile", "size": bad}, root)
 
 
+def test_ui_copy_character(tmp_path):
+    from illustgen import ui
+    root = tmp_path / "uiroot"
+    src = root / "characters/ren"
+    src.mkdir(parents=True)
+    png(src / "ref.png")
+    (src / "character.yaml").write_text(
+        "# れんの設定\nname: Ren\ntrigger: ren_oc\nsource: original\nage: 25\n"
+        "appearance: \"1girl, adult woman, red hair, curvy\"\nreference_images:\n  - ref.png\n"
+        "lora:\n  - name: ren_oc\n    strength: 0.8\n", encoding="utf-8")
+    for sub in ("train", "lora", "backups"):
+        (src / sub).mkdir()
+        png(src / sub / "x.png")
+    out = ui.copy_character(root, "ren", "ren_slim")
+    d = root / "characters/ren_slim"
+    text = (d / "character.yaml").read_text(encoding="utf-8")
+    assert out["id"] == "ren_slim" and text.startswith("# れんの設定\nname: ren_slim\ntrigger: ren_oc\n")
+    c = ui.Character.load(d)
+    assert c.trigger == "ren_oc" and c.lora[0]["name"] == "ren_oc.safetensors" and c.reference_images[0].exists()
+    assert (d / "train").is_dir() and not list((d / "train").iterdir())
+    assert not (d / "lora").exists() and not (d / "backups").exists()
+    for bad_src, bad_id in (("ren", "ren_slim"), ("ren", "../x"), ("ren", "Ren2"), ("ren", "example"), ("nobody", "y")):
+        with pytest.raises(ui.UIError):
+            ui.copy_character(root, bad_src, bad_id)
+    assert not (root / "characters/y").exists()
+
+
 def test_ui_create_character_and_train_images(tmp_path):
     import base64
     from illustgen import ui

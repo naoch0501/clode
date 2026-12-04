@@ -216,7 +216,7 @@ details.paste select { max-width: 100%; min-width: 0; padding: 5px 8px; border: 
     <select id="hairstyle" hidden></select>
     <div class="outfit-list" id="hairBtns"></div>
     <details class="more">
-      <summary>詳細(LoRA・画風・CFG・YAML)</summary>
+      <summary id="moreSum">詳細(LoRA・画風・CFG・YAML)</summary>
       <div class="field"><label for="lora">キャラの LoRA</label><select id="lora"></select>
         <div class="range"><input type="range" id="loraStrength" min="0" max="1.5" step="0.05"><output id="loraOut"></output><button class="btn reset" data-reset="lora">標準</button></div></div>
       <div class="field"><label for="style">画風</label><select id="style"></select>
@@ -224,7 +224,9 @@ details.paste select { max-width: 100%; min-width: 0; padding: 5px 8px; border: 
       <div class="field"><label for="cfg">CFG(タグの効き方の強さ)</label>
         <div class="range"><input type="range" id="cfg" min="2" max="8" step="0.1"><output id="cfgOut"></output><button class="btn reset" data-reset="cfg">標準</button></div></div>
       <label class="check"><input type="checkbox" id="avoidOutfit" checked> 服を替えたとき、普段の服を混ぜない</label>
-      <div class="actions"><button class="btn" id="editYaml">このキャラの設定(YAML)を編集</button></div>
+      <div class="actions"><button class="btn" id="editYaml">このキャラの設定(YAML)を編集</button>
+        <button class="btn" id="copyChar">このキャラをコピーして、別のキャラを作る</button></div>
+      <div class="runs-note">コピーすると、同じ LoRA を使ったまま、体や服のタグだけを変えたキャラを作れます(例: ren → ren_slim)。学習画像はコピーしません。</div>
     </details>
   </section>
   <section class="panel">
@@ -1047,6 +1049,12 @@ function outputs() {
   $("#styleOut").textContent = (+$("#styleStrength").value).toFixed(2);
   $("#cfgOut").textContent = (+$("#cfg").value).toFixed(1);
   $("#styleStrength").disabled = $("#style").value === "none";
+  // 「詳細」の見出しに、今の値を出す(キャラの標準から変えている値には * を付ける)
+  const d = charDefaults(currentChar()), mark = (v, def) => (Math.abs(v - def) > 1e-6 ? "*" : "");
+  const ls = +$("#loraStrength").value, ss = +$("#styleStrength").value, cf = +$("#cfg").value;
+  const lname = $("#lora").value ? `${$("#lora").value} ` : "";
+  const sty = $("#style").value === "none" ? "画風なし" : `画風 ${ss.toFixed(2)}${mark(ss, d.styleStrength)}${$("#style").value ? "*" : ""}`;
+  $("#moreSum").textContent = `詳細(LoRA ${lname}${ls.toFixed(2)}${mark(ls, d.loraStrength)}${lname ? "*" : ""}・${sty}・CFG ${cf.toFixed(1)}${mark(cf, d.cfg)}・YAML)`;
 }
 function buildState() {
   const ch = currentChar(), d = charDefaults(ch);
@@ -1248,6 +1256,20 @@ async function createChar() {
     $("#studio").scrollIntoView({ behavior: "smooth", block: "start" });
   } catch (e) { $("#newErr").textContent = e.message; }
 }
+async function copyChar() {
+  const src = $("#character").value; if (!src) return;
+  const id = (prompt(`${src} をコピーします。新しいキャラの名前(半角の小文字・数字・_)`, src + "_2") || "").trim();
+  if (!id) return;
+  try {
+    await api("/api/character/copy", { from: src, id });
+    META = { ...META, ...(await api("/api/meta")) };
+    const sel = $("#character");
+    sel.innerHTML = META.characters.map(c => `<option value="${c.id}">${c.id}${c.error ? "(YAML に誤り)" : ""}</option>`).join("");
+    sel.value = id; sel.onchange(); renderCharCards();
+    await openEditor();
+    toast(`${id} を作りました。体や服のタグを変えて保存してください`);
+  } catch (e) { toast(e.message); }
+}
 async function startLora(kind) {
   $("#loraErr").textContent = "";
   const id = $("#character").value;
@@ -1410,7 +1432,7 @@ async function init() {
   $("#pasteClear").onclick = () => { $("#pasteText").value = ""; };
   $("#sitSave").onclick = () => saveSit(false); $("#sitSaveUse").onclick = () => saveSit(true);
   $("#sitClose").onclick = () => $("#sitDlg").classList.remove("open");
-  $("#editYaml").onclick = openEditor; $("#edSave").onclick = saveYaml; $("#edRestore").onclick = restoreYaml;
+  $("#editYaml").onclick = openEditor; $("#copyChar").onclick = copyChar; $("#edSave").onclick = saveYaml; $("#edRestore").onclick = restoreYaml;
   $("#edReload").onclick = () => { if (!edDirty || confirm("変更を捨てて読み直しますか？")) { edDirty = false; openEditor(); } };
   $("#edClose").onclick = closeEditor; $("#edText").addEventListener("input", () => { edDirty = true; });
   $("#copy").onclick = copyCommand; $("#generate").onclick = generate; $("#stop").onclick = stopJob;

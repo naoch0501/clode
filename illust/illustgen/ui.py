@@ -13,6 +13,7 @@ import mimetypes
 import os
 import re
 import shlex
+import shutil
 import socket
 import subprocess
 import sys
@@ -308,6 +309,35 @@ def create_character(root: Path, cid: str, text: str) -> dict:
         for p in sorted(d.rglob("*"), reverse=True):
             p.unlink() if p.is_file() else p.rmdir()
         d.rmdir()
+        raise
+    return {"id": cid, "text": text}
+
+
+def copy_character(root: Path, src: str, cid: str) -> dict:
+    """キャラをコピーして、タグ違いのキャラを作る(例: ren → ren_slim)。
+    trigger と lora はそのまま(同じ LoRA を使う)。参考画像はコピーし、train/・lora/・backups/ はコピーしない。"""
+    s = char_dir(root, str(src or ""))
+    cid = str(cid or "").strip()
+    if not NEW_ID.match(cid) or cid == "example":
+        raise UIError("キャラの名前は、半角の小文字・数字・_ で 1〜32 文字にしてください(例: ren_slim)。")
+    d = root / "characters" / cid
+    if d.exists():
+        raise UIError(f"characters/{cid} はもうあります。別の名前にしてください。")
+    text = (s / "character.yaml").read_text(encoding="utf-8")
+    if re.search(r"(?m)^name:.*$", text):
+        text = re.sub(r"(?m)^name:.*$", lambda _: f"name: {cid}", text, count=1)
+    else:
+        text = f"name: {cid}\n" + text
+    d.mkdir(parents=True)
+    try:
+        for f in s.iterdir():
+            if f.is_file() and f.suffix.lower() in IMAGE_EXTS:
+                shutil.copy2(f, d / f.name)
+        text = _check_yaml(d, text)
+        (d / "character.yaml").write_text(text, encoding="utf-8")
+        (d / "train").mkdir()
+    except Exception:
+        shutil.rmtree(d, ignore_errors=True)
         raise
     return {"id": cid, "text": text}
 
@@ -950,11 +980,14 @@ def make_handler(app: App, allowed_hosts: set[str] | None):
             except (ValueError, json.JSONDecodeError):
                 return self._error("送られた内容を読めません。")
             path = urlparse(self.path).path
-            if path in ("/api/character/create", "/api/train/upload", "/api/train/delete", "/api/lora/prep", "/api/lora/train"):
+            if path in ("/api/character/create", "/api/character/copy", "/api/train/upload", "/api/train/delete",
+                        "/api/lora/prep", "/api/lora/train"):
                 try:
                     with app.lock:
                         if path == "/api/character/create":
                             return self._json(create_character(app.root, state.get("id"), state.get("text")))
+                        if path == "/api/character/copy":
+                            return self._json(copy_character(app.root, state.get("from"), state.get("id")))
                         cid = str(state.get("character") or "")
                         if path == "/api/train/upload":
                             return self._json({"images": add_train_image(app.root, cid, state.get("name"), state.get("data"))})
