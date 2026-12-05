@@ -192,12 +192,17 @@ details.paste select { max-width: 100%; min-width: 0; padding: 5px 8px; border: 
 #setDlg textarea { flex: none; }
 #setDlg #setCmd { min-height: 12vh; }
 #bodyBox summary { cursor: pointer; font-size: 15px; }
-.brow { display: grid; grid-template-columns: 7.5em minmax(0, 1fr) 6.5em; gap: 8px; align-items: center; padding: 6px 0; border-bottom: 1px dashed var(--line); }
+.brow { padding: 8px 0; border-bottom: 1px dashed var(--line); }
+.brow .bh { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; }
+.brow .bs { display: grid; grid-template-columns: 2.6em minmax(0, 1fr) 2.6em; gap: 8px; align-items: center; margin: 4px 0; }
+.brow .bs .btn { padding: 4px 0; font-size: 16px; }
 .brow .bl { font-size: 13px; color: var(--sub); }
 .brow.on .bl { color: var(--ink); font-weight: 700; }
 .brow input[type=range] { width: 100%; min-width: 0; }
-.brow .bv { font-size: 13px; text-align: right; }
-.brow .bt { grid-column: 1 / -1; font: 11px/1.4 ui-monospace, Menlo, Consolas, monospace; color: var(--sub); word-break: break-word; }
+.brow .bv { font-size: 13px; text-align: right; white-space: nowrap; }
+#bodyBw .bl { padding-left: 1em; }
+.brow[hidden] { display: none; }
+.brow .bt { font: 11px/1.4 ui-monospace, Menlo, Consolas, monospace; color: var(--sub); word-break: break-word; }
 .tgadd { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr) 64px; gap: 6px; margin: 8px 0; }
 .tgadd input, #tgDlg input, #tgSearch { min-width: 0; padding: 7px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); font-size: 14px; }
 .tgadd button { grid-column: 1 / -1; }
@@ -306,7 +311,7 @@ details.paste select { max-width: 100%; min-width: 0; padding: 5px 8px; border: 
   <section class="panel" id="bodyPanel">
     <details id="bodyBox">
       <summary><b>体の調整(スライダー)</b> <span id="bodyCount" class="runs-note"></span></summary>
-      <div class="runs-note">真ん中の「指定なし」はキャラのまま。動かすと、そのタグがシーンに、反対のタグがネガティブに入ります(コマンドで確かめられます)。キャラごとに覚えます。</div>
+      <div class="runs-note">真ん中の「指定なし」はキャラのまま。左右に動かすと、その向きのタグの強さが 0.5〜1.5 で 0.1 ずつ変わります。反対のタグはネガティブに入ります。胸の大きさは、種類を選ぶと下に強さが出ます。キャラごとに覚えます。</div>
       <div id="bodyRows"></div>
       <div class="actions"><button class="btn" id="bodyReset">全部 指定なしに戻す</button></div>
     </details>
@@ -1596,39 +1601,88 @@ function openLightbox(rel, seed) {
   lb.classList.add("open");
 }
 
-// --- 体の調整(スライダー) ------------------------------------------------------
-const bodyDefs = () => TAGS.body_sliders || [];
+// --- 体の調整(スライダー。0.1 刻みの強さ) ----------------------------------------
+const BODY = () => TAGS.body_sliders || { sliders: [], breasts: [] };
+const r1 = w => Math.round(w * 10) / 10;
+const wtag = (t, w) => Math.abs(r1(w) - 1) < 1e-6 ? t : `(${t}:${+r1(w).toFixed(2)})`;
+const inRange = (i, w) => (i.min ?? 0) - 1e-6 <= w && w <= (i.max ?? 99) + 1e-6;
+// サーバーの body_side_tags と同じ規則
+function bodySide(side, w) {
+  return { pos: side.pos.filter(i => inRange(i, w)).map(i => wtag(i.t, "fixed" in i ? i.fixed : w + (i.add || 0))),
+           neg: side.neg.filter(i => inRange(i, w)).map(i => i.w ? wtag(i.t, w) : i.t) };
+}
+const posToW = k => k ? Math.sign(k) * r1(0.4 + 0.1 * Math.abs(k)) : 0;     // 位置 ±1〜±11 → 強さ ±0.5〜±1.5
+const wToPos = w => w ? Math.sign(w) * Math.round((Math.abs(w) - 0.4) * 10) : 0;
+function validW(v) { const a = Math.abs(+v); return !v ? 0 : a >= 0.5 - 1e-6 ? Math.sign(+v) * r1(Math.min(a, 1.5)) : 0; }
 function bodyState() {
-  const out = {};
-  for (const d of bodyDefs()) { const v = +((S.body || {})[d.id] || 0); if (v && d.levels[String(v)]) out[d.id] = v; }
+  const b = S.body || {}, out = {};
+  const kind = +b.breasts || 0;
+  if (kind > 0 && kind < BODY().breasts.length) { out.breasts = kind; out.breasts_w = r1(Math.min(1.5, Math.max(0.5, +b.breasts_w || BODY().breasts_w))); }
+  for (const s of BODY().sliders) { const v = validW(b[s.id]); if (v) out[s.id] = v; }
   return out;
+}
+function bodyTagsOf(id) {
+  const st = bodyState();
+  if (id === "breasts") {
+    if (!st.breasts) return null;
+    const k = BODY().breasts[st.breasts];
+    return { label: `${k.ja} ${st.breasts_w.toFixed(1)}`, pos: [wtag(k.tag, st.breasts_w)], neg: k.neg };
+  }
+  const s = BODY().sliders.find(x => x.id === id), v = st[id];
+  if (!v) return null;
+  const side = v > 0 ? s.right : s.left;
+  return { label: `${side.ja} ${Math.abs(v).toFixed(1)}`, ...bodySide(side, Math.abs(v)) };
 }
 function bodyWeighted() {
   let n = 0;
-  for (const d of bodyDefs()) { const lv = d.levels[String(bodyState()[d.id] || 0)]; if (lv) n += lv.pos.filter(t => /:\d/.test(t)).length; }
+  for (const id of ["breasts", ...BODY().sliders.map(s => s.id)]) { const t = bodyTagsOf(id); if (t) n += t.pos.filter(x => /:\d/.test(x)).length; }
   return n;
 }
-function bodyRowText(row, d, v) {
-  const lv = d.levels[String(v)] || d.levels["0"];
-  row.classList.toggle("on", !!v);
-  row.querySelector(".bv").textContent = lv.ja;
-  row.querySelector(".bt").textContent = v ? [lv.pos.join(", "), lv.neg.length ? "ネガ: " + lv.neg.join(", ") : ""].filter(Boolean).join(" / ") : "";
+function bodyRowText(row, id) {
+  const t = bodyTagsOf(id);
+  row.classList.toggle("on", !!t);
+  row.querySelector(".bv").textContent = t ? t.label : "指定なし";
+  row.querySelector(".bt").textContent = t ? [t.pos.join(", "), t.neg.length ? "ネガ: " + t.neg.join(", ") : ""].filter(Boolean).join(" / ") : (row.querySelector(".bt").dataset.ends || "");
+  if (id === "breasts") $("#bodyBw").hidden = !t;
 }
 function bodyCount() {
-  const n = Object.keys(bodyState()).length;
+  const st = bodyState(), n = Object.keys(st).filter(k => k !== "breasts_w").length;
   $("#bodyCount").textContent = n ? `(${n} 個 指定中)` : "";
+}
+function bodyRow(id, label, min, max, value, onInput) {
+  const row = document.createElement("div"); row.className = "brow";
+  row.innerHTML = `<div class="bh"><label class="bl"></label><span class="bv"></span></div>` +
+    `<div class="bs"><button class="btn" type="button" aria-label="${label}を下げる">−</button><input type="range" step="1"><button class="btn" type="button" aria-label="${label}を上げる">＋</button></div><div class="bt"></div>`;
+  const r = row.querySelector("input");
+  r.min = min; r.max = max; r.value = value; r.id = "body-" + id;
+  row.querySelector("label").textContent = label; row.querySelector("label").htmlFor = r.id;
+  r.oninput = () => { onInput(+r.value); bodyCount(); changed(); };
+  const [dn, up] = row.querySelectorAll(".bs .btn");
+  const step = d => { const v = Math.min(+r.max, Math.max(+r.min, +r.value + d)); if (v !== +r.value) { r.value = v; r.oninput(); } };
+  dn.onclick = () => step(-1); up.onclick = () => step(1);
+  return row;
 }
 function renderBody() {
   const box = $("#bodyRows"); box.innerHTML = "";
-  $("#bodyPanel").hidden = !bodyDefs().length;
-  for (const d of bodyDefs()) {
-    const row = document.createElement("div"); row.className = "brow";
-    row.innerHTML = `<label class="bl"></label><input type="range" step="1"><span class="bv"></span><div class="bt"></div>`;
-    const r = row.querySelector("input");
-    r.min = d.min; r.max = d.max; r.value = bodyState()[d.id] || 0; r.id = "body-" + d.id;
-    row.querySelector("label").textContent = d.ja; row.querySelector("label").htmlFor = r.id;
-    r.oninput = () => { S.body = { ...(S.body || {}), [d.id]: +r.value }; bodyRowText(row, d, +r.value); bodyCount(); changed(); };
-    bodyRowText(row, d, +r.value);
+  const B = BODY(); $("#bodyPanel").hidden = !B.sliders.length;
+  if (!B.sliders.length) return;
+  S.body = { ...bodyState() };   // 前の版の値や範囲外を直す
+  const st = bodyState();
+  const kinds = bodyRow("breasts", "胸の大きさ", 0, B.breasts.length - 1, st.breasts || 0, v => {
+    S.body = { ...S.body, breasts: v }; if (v && !S.body.breasts_w) S.body.breasts_w = B.breasts_w; bodyRowText(kinds, "breasts");
+  });
+  kinds.querySelector(".bt").dataset.ends = `→ ${B.breasts.slice(1).map(k => k.ja).join(" / ")}`;
+  box.appendChild(kinds);
+  const bw = bodyRow("breasts_w", "胸の強さ", 5, 15, Math.round((st.breasts_w || B.breasts_w) * 10), v => {
+    S.body = { ...S.body, breasts_w: v / 10 }; bodyRowText(kinds, "breasts"); bw.querySelector(".bv").textContent = (v / 10).toFixed(1);
+  });
+  bw.id = "bodyBw"; bw.classList.add("on"); bw.querySelector(".bv").textContent = (st.breasts_w || B.breasts_w).toFixed(1);
+  box.appendChild(bw);
+  bodyRowText(kinds, "breasts");
+  for (const s of B.sliders) {
+    const row = bodyRow(s.id, s.ja, -11, 11, wToPos(st[s.id] || 0), k => { S.body = { ...S.body, [s.id]: posToW(k) }; bodyRowText(row, s.id); });
+    row.querySelector(".bt").dataset.ends = `← ${s.left.ja} / ${s.right.ja} →`;
+    bodyRowText(row, s.id);
     box.appendChild(row);
   }
   bodyCount();

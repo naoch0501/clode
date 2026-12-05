@@ -347,85 +347,109 @@ def mytags_op(path: Path, state: dict) -> dict:
 
 
 # --- 体の調整(② のスライダー) -----------------------------------------------------------
-# 段階ごとに (値, 画面の名前, シーンに足すタグ, ネガティブに足すタグ)。0 は「指定なし」= キャラのまま。
-# 強さは 1.1〜1.4 に抑える(強さを付けすぎると色が崩れやすい)。安全チェックで止まる語は使わない。
+# 5本は「符号付きの強さ」: 0 = 指定なし(キャラのまま)、右(+)は right のタグ、左(-)は left のタグを
+# 強さ |v|(0.5〜1.5、0.1 刻み)で入れ、反対のタグはネガティブへ。
+# pos/neg の各要素: t = タグ、min/max = この強さの間だけ入れる、add = 強さに足す数、fixed = 決まった強さ、
+# w(neg のみ)= 強さを付ける。胸の大きさは、種類(breasts 0〜5)と強さ(breasts_w)の2本。
+# 安全チェックで止まる語(flat chest など)は使わない。
+BODY_W_MIN, BODY_W_MAX, BREASTS_W_DEFAULT = 0.5, 1.5, 1.2
+BREAST_KINDS = [
+    (0, "指定なし", None, []),
+    (1, "小さめ", "small breasts", ["large breasts", "huge breasts", "gigantic breasts"]),
+    (2, "ふつう", "medium breasts", ["huge breasts", "gigantic breasts"]),
+    (3, "大きめ", "large breasts", ["small breasts", "gigantic breasts"]),
+    (4, "とても大きい", "huge breasts", ["small breasts", "medium breasts"]),
+    (5, "爆乳", "gigantic breasts", ["small breasts", "medium breasts"]),
+]
 BODY_SLIDERS = [
-    {"id": "breasts", "ja": "胸の大きさ", "levels": [
-        (0, "指定なし", [], []),
-        (1, "小さめ", ["(small breasts:1.2)"], ["large breasts", "huge breasts", "gigantic breasts"]),
-        (2, "ふつう", ["(medium breasts:1.2)"], ["huge breasts", "gigantic breasts"]),
-        (3, "大きめ", ["(large breasts:1.2)"], ["small breasts", "gigantic breasts"]),
-        (4, "とても大きい", ["(huge breasts:1.2)"], ["small breasts", "medium breasts"]),
-        (5, "爆乳", ["(gigantic breasts:1.2)"], ["small breasts", "medium breasts"]),
-    ]},
-    {"id": "spread", "ja": "胸の開き方", "levels": [
-        (-3, "寄せる(強)", ["(cleavage:1.3)", "(breasts squeezed together:1.3)"], ["breasts apart", "wide-set breasts"]),
-        (-2, "寄せる", ["(cleavage:1.2)", "(breasts squeezed together:1.2)"], ["breasts apart", "wide-set breasts"]),
-        (-1, "少し寄せる", ["cleavage", "(breasts squeezed together:1.1)"], ["breasts apart"]),
-        (0, "指定なし", [], []),
-        (1, "少し開く", ["(breasts apart:1.1)"], ["breasts squeezed together"]),
-        (2, "左右に開く", ["(breasts apart:1.2)", "(wide-set breasts:1.1)"], ["cleavage", "breasts squeezed together"]),
-        (3, "大きく開く", ["(breasts apart:1.3)", "(wide-set breasts:1.2)"], ["cleavage", "breasts squeezed together"]),
-    ]},
-    {"id": "nipples", "ja": "乳首の大きさ", "levels": [
-        (-2, "小さい", ["(small nipples:1.2)"], ["large nipples", "long nipples"]),
-        (-1, "少し小さい", ["(small nipples:1.1)"], ["large nipples"]),
-        (0, "指定なし", [], []),
-        (1, "少し大きい", ["(large nipples:1.1)"], ["small nipples"]),
-        (2, "大きい", ["(large nipples:1.2)"], ["small nipples", "inverted nipples"]),
-        (3, "太く大きい", ["(large nipples:1.3)", "(thick nipples:1.2)"], ["small nipples", "inverted nipples"]),
-    ]},
-    {"id": "areolae", "ja": "乳輪の大きさ", "levels": [
-        (-2, "小さい", ["(small areolae:1.2)"], ["large areolae"]),
-        (-1, "少し小さい", ["(small areolae:1.1)"], ["large areolae"]),
-        (0, "指定なし", [], []),
-        (1, "少し大きい", ["(large areolae:1.2)"], ["small areolae"]),
-        (2, "大きい", ["(large areolae:1.3)"], ["small areolae"]),
-        (3, "でか乳輪", ["(large areolae:1.4)"], ["small areolae"]),
-    ]},
-    {"id": "puffy", "ja": "乳輪のぷっくり", "levels": [
-        (-1, "平ら", [], ["puffy nipples"]),
-        (0, "指定なし", [], []),
-        (1, "少し", ["(puffy nipples:1.1)"], []),
-        (2, "ぷっくり", ["(puffy nipples:1.2)"], []),
-        (3, "かなり", ["(puffy nipples:1.3)"], []),
-    ]},
-    {"id": "pubic", "ja": "陰毛の量", "levels": [
-        (-1, "無毛", ["(shaved pussy:1.2)"], ["pubic hair", "female pubic hair"]),
-        (0, "指定なし", [], []),
-        (1, "少し", ["(sparse pubic hair:1.2)", "female pubic hair"], ["shaved pussy", "excessive pubic hair"]),
-        (2, "ふつう", ["(female pubic hair:1.2)"], ["shaved pussy"]),
-        (3, "多い", ["(female pubic hair:1.3)", "(excessive pubic hair:1.2)"], ["shaved pussy", "sparse pubic hair"]),
-    ]},
+    {"id": "spread", "ja": "胸の開き方",
+     "left": {"ja": "寄せる", "pos": [{"t": "cleavage"}, {"t": "breasts squeezed together"}],
+              "neg": [{"t": "breasts apart"}, {"t": "wide-set breasts"}]},
+     "right": {"ja": "開く", "pos": [{"t": "breasts apart"}, {"t": "wide-set breasts", "min": 1.2, "add": -0.1}],
+               "neg": [{"t": "cleavage"}, {"t": "breasts squeezed together"}]}},
+    {"id": "nipples", "ja": "乳首の大きさ",
+     "left": {"ja": "小さい", "pos": [{"t": "small nipples"}],
+              "neg": [{"t": "large nipples"}, {"t": "long nipples"}]},
+     "right": {"ja": "大きい", "pos": [{"t": "large nipples"}, {"t": "thick nipples", "min": 1.3, "add": -0.1}],
+               "neg": [{"t": "small nipples"}, {"t": "inverted nipples", "min": 1.2}]}},
+    {"id": "areolae", "ja": "乳輪の大きさ",
+     "left": {"ja": "小さい", "pos": [{"t": "small areolae"}], "neg": [{"t": "large areolae"}]},
+     "right": {"ja": "大きい", "pos": [{"t": "large areolae"}], "neg": [{"t": "small areolae"}]}},
+    {"id": "puffy", "ja": "乳輪のぷっくり",
+     "left": {"ja": "平ら", "pos": [], "neg": [{"t": "puffy nipples", "w": True}]},
+     "right": {"ja": "ぷっくり", "pos": [{"t": "puffy nipples"}], "neg": []}},
+    {"id": "pubic", "ja": "陰毛の量",
+     "left": {"ja": "無毛", "pos": [{"t": "shaved pussy"}], "neg": [{"t": "pubic hair"}, {"t": "female pubic hair"}]},
+     "right": {"ja": "生えている", "pos": [{"t": "female pubic hair"}, {"t": "sparse pubic hair", "max": 0.8, "fixed": 1.1},
+                                       {"t": "excessive pubic hair", "min": 1.3, "add": -0.1}],
+               "neg": [{"t": "shaved pussy"}, {"t": "sparse pubic hair", "min": 1.3}]}},
 ]
 
 
-def body_sliders_payload() -> list[dict]:
-    return [{"id": s["id"], "ja": s["ja"], "min": s["levels"][0][0], "max": s["levels"][-1][0],
-             "levels": {str(v): {"ja": ja, "pos": pos, "neg": neg} for v, ja, pos, neg in s["levels"]}}
-            for s in BODY_SLIDERS]
+def _wtag(tag: str, w: float) -> str:
+    w = round(w, 2)
+    return tag if abs(w - 1) < 1e-6 else f"({tag}:{w:g})"
+
+
+def _in_range(item: dict, w: float) -> bool:
+    return item.get("min", 0) - 1e-6 <= w <= item.get("max", 99) + 1e-6
+
+
+def body_side_tags(side: dict, w: float) -> tuple[list[str], list[str]]:
+    """スライダーの片側の規則と強さから、(シーンのタグ, ネガティブのタグ)。"""
+    pos = [_wtag(i["t"], i["fixed"] if "fixed" in i else w + i.get("add", 0)) for i in side["pos"] if _in_range(i, w)]
+    neg = [_wtag(i["t"], w) if i.get("w") else i["t"] for i in side["neg"] if _in_range(i, w)]
+    return pos, neg
+
+
+def body_sliders_payload() -> dict:
+    return {"min": BODY_W_MIN, "max": BODY_W_MAX, "breasts_w": BREASTS_W_DEFAULT,
+            "breasts": [{"v": v, "ja": ja, "tag": t, "neg": n} for v, ja, t, n in BREAST_KINDS],
+            "sliders": BODY_SLIDERS}
+
+
+def _body_w(v, name: str) -> float:
+    try:
+        w = float(v)
+    except (TypeError, ValueError):
+        raise UIError(f"{name} の値が数字ではありません。")
+    if abs(w * 10 - round(w * 10)) > 1e-6 or not BODY_W_MIN - 1e-6 <= w <= BODY_W_MAX + 1e-6:
+        raise UIError(f"{name} の強さは {BODY_W_MIN}〜{BODY_W_MAX} の 0.1 刻みにしてください。")
+    return round(w, 1)
 
 
 def body_tags(body) -> tuple[list[str], list[str]]:
-    """スライダーの値から、シーンに足すタグとネガティブに足すタグを作る。"""
+    """体の調整の値から、シーンに足すタグとネガティブに足すタグを作る。"""
     pos, neg = [], []
     if not body:
         return pos, neg
     if not isinstance(body, dict):
         raise UIError("体の調整の値が正しくありません。")
     known = {s["id"]: s for s in BODY_SLIDERS}
-    for key, val in body.items():
-        if key not in known:
+    for key in body:
+        if key not in known and key not in ("breasts", "breasts_w"):
             raise UIError(f"体の調整に '{key}' はありません。")
+    kind = body.get("breasts") or 0
+    if isinstance(kind, float) and kind.is_integer():
+        kind = int(kind)
+    if isinstance(kind, bool) or kind not in [k[0] for k in BREAST_KINDS]:
+        raise UIError("胸の大きさの値が正しくありません。")
+    if kind:
+        w = _body_w(body.get("breasts_w", BREASTS_W_DEFAULT), "胸の大きさ")
+        _, _, tag, n = BREAST_KINDS[kind]
+        pos.append(_wtag(tag, w))
+        neg += n
+    for s in BODY_SLIDERS:
+        v = body.get(s["id"]) or 0
+        if not v:
+            continue
         try:
-            v = int(val or 0)
+            v = float(v)
         except (TypeError, ValueError):
-            raise UIError(f"{known[key]['ja']} の値が数字ではありません。")
-        level = next((lv for lv in known[key]["levels"] if lv[0] == v), None)
-        if level is None:
-            raise UIError(f"{known[key]['ja']} の値 {v} は使えません。")
-        pos += level[2]
-        neg += level[3]
+            raise UIError(f"{s['ja']} の値が数字ではありません。")
+        p, n = body_side_tags(s["right"] if v > 0 else s["left"], _body_w(abs(v), s["ja"]))
+        pos += p
+        neg += n
     return pos, neg
 
 

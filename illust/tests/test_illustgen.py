@@ -573,28 +573,43 @@ def ui_root(tmp_path):
 
 
 def test_body_sliders(tmp_path):
-    """体の調整のスライダー: 段階ごとのタグ、反対のタグはネガティブ、欄にあるタグは重ねない。"""
+    """体の調整のスライダー(0.1 刻みの強さ): 左右のタグ、境目、反対のタグはネガティブ、欄にあるタグは重ねない。"""
     from illustgen import ui
-    assert ui.body_tags(None) == ([], []) and ui.body_tags({"breasts": 0}) == ([], [])
-    pos, neg = ui.body_tags({"breasts": 3, "pubic": -1})
-    assert pos == ["(large breasts:1.2)", "(shaved pussy:1.2)"]
-    assert "small breasts" in neg and "female pubic hair" in neg
-    for bad in ({"breasts": 9}, {"nope": 1}, {"puffy": "x"}, ["breasts"]):
+    assert ui.body_tags(None) == ([], []) and ui.body_tags({"breasts": 0, "areolae": 0}) == ([], [])
+    t = ui.body_tags
+    assert t({"nipples": 1.2}) == (["(large nipples:1.2)"], ["small nipples", "inverted nipples"])
+    assert t({"nipples": 1.3}) == (["(large nipples:1.3)", "(thick nipples:1.2)"], ["small nipples", "inverted nipples"])
+    assert t({"nipples": -0.7}) == (["(small nipples:0.7)"], ["large nipples", "long nipples"])
+    assert t({"pubic": 0.7}) == (["(female pubic hair:0.7)", "(sparse pubic hair:1.1)"], ["shaved pussy"])
+    assert t({"pubic": 1.0}) == (["female pubic hair"], ["shaved pussy"])
+    assert t({"pubic": 1.4})[0] == ["(female pubic hair:1.4)", "(excessive pubic hair:1.3)"]
+    assert t({"pubic": -1.2}) == (["(shaved pussy:1.2)"], ["pubic hair", "female pubic hair"])
+    assert t({"puffy": -0.8}) == ([], ["(puffy nipples:0.8)"])
+    assert t({"spread": 1.1})[0] == ["(breasts apart:1.1)"] and t({"spread": 1.2})[0] == ["(breasts apart:1.2)", "(wide-set breasts:1.1)"]
+    assert t({"breasts": 3, "breasts_w": 1.4}) == (["(large breasts:1.4)"], ["small breasts", "gigantic breasts"])
+    assert t({"breasts": 3})[0] == ["(large breasts:1.2)"]          # 強さを省くと 1.2
+    assert t({"breasts": 0, "breasts_w": 1.4}) == ([], [])
+    for bad in ({"areolae": 0.3}, {"areolae": 1.6}, {"areolae": 0.55}, {"breasts": 6}, {"breasts": 3, "breasts_w": 2},
+                {"nope": 1}, {"puffy": "x"}, ["breasts"]):
         with pytest.raises(ui.UIError):
             ui.body_tags(bad)
-    for s in ui.BODY_SLIDERS:                       # 全部の段階のタグが安全チェックを通る
-        assert s["levels"][0][0] <= 0 <= s["levels"][-1][0]
-        for _, ja, p, n in s["levels"]:
-            ui.safety.check_prompt(", ".join(p + n), ja)
+    for s in ui.BODY_SLIDERS:                       # 全部の規則のタグが安全チェックを通る
+        for side in ("left", "right"):
+            for w in (0.5, 1.0, 1.5):
+                p, n = ui.body_side_tags(s[side], w)
+                ui.safety.check_prompt(", ".join(p + n), s["ja"])
+    for _, ja, tag, n in ui.BREAST_KINDS:
+        ui.safety.check_prompt(", ".join(([tag] if tag else []) + n), ja)
     root = ui_root(tmp_path)
     args = ui.build_args({"character": "suu", "scene": "smile, (large areolae:1.5), female pubic hair",
                           "negative": "1boy, small areolae",
-                          "body": {"areolae": 3, "puffy": 2, "pubic": -1}}, root)
+                          "body": {"areolae": 1.3, "puffy": 1.2, "pubic": -1.0}}, root)
     pairs = dict(zip(args, args[1:]))
-    assert pairs["-s"] == "smile, (large areolae:1.5), female pubic hair, (puffy nipples:1.2), (shaved pussy:1.2)"
+    assert pairs["-s"] == "smile, (large areolae:1.5), female pubic hair, (puffy nipples:1.2), shaved pussy"
     assert pairs["--negative"] == "1boy, small areolae, pubic hair"   # シーンに入れた female pubic hair は入れない
-    pl = {s["id"]: s for s in ui.tags_payload(tmp_path / "a", tmp_path / "b", tmp_path / "c")["body_sliders"]}
-    assert pl["breasts"]["levels"]["3"]["ja"] == "大きめ" and (pl["spread"]["min"], pl["spread"]["max"]) == (-3, 3)
+    pl = ui.tags_payload(tmp_path / "a", tmp_path / "b", tmp_path / "c")["body_sliders"]
+    assert (pl["min"], pl["max"], pl["breasts_w"]) == (0.5, 1.5, 1.2) and pl["breasts"][3]["ja"] == "大きめ"
+    assert [s["id"] for s in pl["sliders"]] == ["spread", "nipples", "areolae", "puffy", "pubic"]
 
 
 def test_ui_build_args(tmp_path):
