@@ -741,6 +741,54 @@ def test_my_labels(tmp_path):
             ui.save_my_label(path, tag, ja)
 
 
+def test_manage_presets(tmp_path):
+    """セットの管理: 自分のセットを直す・名前を変える、組み込みのセットを直す・消す・戻す。"""
+    import urllib.request
+    import urllib.error
+    from illustgen import ui
+    root = ui_root(tmp_path)
+    app = ui.App(root=root, out_dir=tmp_path / "out")
+    httpd = ui.ThreadingHTTPServer(("127.0.0.1", 0), ui.make_handler(app, {"127.0.0.1"}))
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    base = f"http://127.0.0.1:{httpd.server_port}"
+
+    def post(path, body):
+        req = urllib.request.Request(base + path, data=json.dumps(body).encode(), headers={"Content-Type": "application/json"})
+        return json.loads(urllib.request.urlopen(req).read())
+    builtin = ui.load_tags()["presets"]
+    cheer = builtin[0]["ja"]
+    try:
+        post("/api/presets", {"ja": "a", "scene": "smile", "negative": "1boy"})
+        post("/api/presets", {"ja": "b", "scene": "sitting"})
+        j = post("/api/presets", {"ja": "a2", "old": "a", "scene": "smile, (wink:1.2)", "outfit_mode": "nude"})
+        assert [p["ja"] for p in j["my_presets"]] == ["a2", "b"]          # 並びの位置はそのまま
+        assert j["my_presets"][0] == {"ja": "a2", "scene": "smile, (wink:1.2)", "negative": "", "no_outfit": True}
+        for bad in ({"ja": "b", "old": "a2", "scene": "x"}, {"ja": cheer, "old": "a2", "scene": "x"}):
+            with pytest.raises(urllib.error.HTTPError) as e:
+                post("/api/presets", bad)
+            assert e.value.code == 400
+        with pytest.raises(urllib.error.HTTPError):
+            post("/api/presets", {"ja": "c", "scene": "loli"})               # 安全チェック
+        # 組み込みのセットを直すと、組み込みのほうは出ない。消すと元に戻る
+        j = post("/api/presets", {"ja": cheer, "old": cheer, "scene": "solo, smile"})
+        assert cheer not in [p["ja"] for p in j["presets"]]
+        assert next(p for p in j["builtin_presets"] if p["ja"] == cheer)["edited"]
+        j = post("/api/presets/delete", {"ja": cheer})
+        assert cheer in [p["ja"] for p in j["presets"]] and cheer not in [p["ja"] for p in j["my_presets"]]
+        # 組み込みのセットを消すと隠れ、戻すと出る
+        j = post("/api/presets/delete", {"ja": cheer})
+        assert cheer not in [p["ja"] for p in j["presets"]] and j["hidden_presets"] == [cheer]
+        j = post("/api/presets/restore", {"ja": cheer})
+        assert cheer in [p["ja"] for p in j["presets"]] and j["hidden_presets"] == []
+        # 組み込みのセットを、名前を変えて直すと、元のほうは隠れる
+        j = post("/api/presets", {"ja": "チア改", "old": cheer, "scene": "solo"})
+        assert cheer not in [p["ja"] for p in j["presets"]] and "チア改" in [p["ja"] for p in j["my_presets"]]
+        with pytest.raises(urllib.error.HTTPError):
+            post("/api/presets/delete", {"ja": "ないセット"})
+    finally:
+        httpd.shutdown()
+
+
 def test_rename_my_preset(tmp_path):
     from illustgen import ui
     path = tmp_path / "my_presets.yaml"
@@ -826,9 +874,9 @@ def test_ui_my_presets(tmp_path):
                              "negative": [{"tag": "2boys", "w": 1.3}]})
     ui.save_my_preset(path, {"ja": "水着", "scene": "smile", "outfit_mode": "custom", "outfit": "white bikini"})
     mine = ui.save_my_preset(path, {"ja": "チア", "scene": "(standing split:1.3)", "outfit_mode": "default"})
-    assert [p["ja"] for p in mine] == ["水着", "チア"]                 # 同じ名前は上書き
-    assert mine[1] == {"ja": "チア", "scene": "(standing split:1.3)", "negative": ""}
-    assert ui.load_my_presets(path)[0]["outfit"] == "white bikini"
+    assert [p["ja"] for p in mine] == ["チア", "水着"]                 # 同じ名前は上書き(並びの位置はそのまま)
+    assert mine[0] == {"ja": "チア", "scene": "(standing split:1.3)", "negative": ""}
+    assert ui.load_my_presets(path)[1]["outfit"] == "white bikini"
     assert [p["ja"] for p in ui.delete_my_preset(path, "水着")] == ["チア"]
     with pytest.raises(safety.SafetyError):
         ui.save_my_preset(path, {"ja": "x", "scene": "loli"})

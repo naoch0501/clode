@@ -103,8 +103,11 @@ def load_my_presets(path: Path) -> list[dict]:
     return [p for p in data if isinstance(p, dict) and p.get("ja")]
 
 
-def save_my_preset(path: Path, state: dict) -> list[dict]:
+def save_my_preset(path: Path, state: dict, builtins: set[str] | None = None) -> list[dict]:
+    """自分のセットを保存する。old があれば、そのセットを置きかえる(並びの位置はそのまま)。
+    組み込みのセットと同じ名前で保存すると、組み込みのほうの代わりになる(直したとき)。"""
     name = str(state.get("ja") or "").strip()
+    old = str(state.get("old") or "").strip()
     if not name or len(name) > 40:
         raise UIError("セットの名前を 1〜40 文字で入れてください。")
     scene = join_tags(state.get("scene"))
@@ -122,10 +125,47 @@ def save_my_preset(path: Path, state: dict) -> list[dict]:
             item["outfit"] = outfit
     elif mode == "preset" and state.get("outfit_preset"):
         item["outfit_preset"] = str(state["outfit_preset"])   # キャラの outfits の名前。ないキャラではいつもの服
-    presets = [p for p in load_my_presets(path) if p["ja"] != name]   # 同じ名前は上書き
-    presets.append(item)
+    presets = load_my_presets(path)
+    if old and old != name:
+        if any(p["ja"] == name for p in presets):
+            raise UIError(f"「{name}」という名前のセットがもうあります。")
+        if name in (builtins or set()):
+            raise UIError(f"「{name}」は組み込みのセットの名前です。別の名前にしてください。")
+    idx = next((i for i, p in enumerate(presets) if p["ja"] in (old or name, name)), None)
+    presets = [p for p in presets if p["ja"] not in (name, old)]   # 同じ名前は上書き
+    presets.insert(len(presets) if idx is None else min(idx, len(presets)), item)
     path.write_text(yaml.safe_dump(presets, allow_unicode=True, sort_keys=False), encoding="utf-8")
     return presets
+
+
+# 消した組み込みのセット(illust/hidden_presets.yaml。tags.yaml は書き換えない)
+def load_hidden(path: Path) -> list[str]:
+    try:
+        data = yaml.safe_load(path.read_text(encoding="utf-8")) or []
+    except (OSError, yaml.YAMLError):
+        return []
+    return [str(x) for x in data] if isinstance(data, list) else []
+
+
+def set_hidden(path: Path, name: str, on: bool) -> list[str]:
+    hidden = [x for x in load_hidden(path) if x != name]
+    if on:
+        hidden.append(name)
+    path.write_text(yaml.safe_dump(hidden, allow_unicode=True), encoding="utf-8")
+    return hidden
+
+
+def tags_payload(presets_path: Path, hidden_path: Path, labels_path: Path) -> dict:
+    """タグの辞書とセット。組み込みのセットは、隠したものと、同じ名前の自分のセットがあるものを除く。"""
+    tags = load_tags()
+    mine = load_my_presets(presets_path)
+    hidden = load_hidden(hidden_path)
+    names = {p["ja"] for p in mine}
+    builtin = tags.get("presets", []) or []
+    return {**tags,
+            "presets": [p for p in builtin if p["ja"] not in hidden and p["ja"] not in names],
+            "builtin_presets": [{**p, "hidden": p["ja"] in hidden, "edited": p["ja"] in names} for p in builtin],
+            "hidden_presets": hidden, "my_presets": mine, "my_labels": load_my_labels(labels_path)}
 
 
 def delete_my_preset(path: Path, name: str) -> list[dict]:
@@ -737,6 +777,7 @@ class App:
         self.presets_path = root / "my_presets.yaml"
         self.samples_path = root / "ui_samples.yaml"
         self.labels_path = root / "my_labels.yaml"
+        self.hidden_path = root / "hidden_presets.yaml"
         self._info_cache: dict[str, tuple[float, dict]] = {}
         self.jobs: dict[str, Job] = {}
         self.lock = threading.Lock()
@@ -920,8 +961,7 @@ def make_handler(app: App, allowed_hosts: set[str] | None):
                 return self._json(app.gallery(q.get("char", [""])[0], q.get("outfit", ["default"])[0] or "default",
                                               q.get("hair", [""])[0]))
             if path == "/api/tags":
-                return self._json({**load_tags(), "my_presets": load_my_presets(app.presets_path),
-                                   "my_labels": load_my_labels(app.labels_path)})
+                return self._json(tags_payload(app.presets_path, app.hidden_path, app.labels_path))
             if path == "/api/character/template":
                 cid = parse_qs(url.query).get("char", ["newchar"])[0]
                 return self._json({"text": template_yaml(cid if NEW_ID.match(cid or "") else "newchar")})
@@ -1026,20 +1066,34 @@ def make_handler(app: App, allowed_hosts: set[str] | None):
                 except UIError as e:
                     return self._error(str(e))
                 return self._json({"samples": sorted({x for v in samples.values() for x in v})})
-            if path in ("/api/presets", "/api/presets/delete", "/api/presets/rename"):
+            if path in ("/api/presets", "/api/presets/delete", "/api/presets/rename", "/api/presets/restore"):
                 try:
                     with app.lock:
+                        builtins = {p["ja"] for p in load_tags().get("presets", []) or []}
+                        name = str(state.get("ja") or "").strip()
                         if path == "/api/presets":
-                            mine = save_my_preset(app.presets_path, state)
+                            save_my_preset(app.presets_path, state, builtins)
+                            old = str(state.get("old") or "").strip()
+                            if old in builtins and old != name:   # 組み込みのセットを、名前を変えて直した
+                                set_hidden(app.hidden_path, old, True)
                         elif path == "/api/presets/rename":
-                            mine = rename_my_preset(app.presets_path, str(state.get("ja") or ""), state.get("to"))
+                            to = str(state.get("to") or "").strip()
+                            if to in builtins and to != name:
+                                raise UIError(f"「{to}」は組み込みのセットの名前です。別の名前にしてください。")
+                            rename_my_preset(app.presets_path, name, to)
+                        elif path == "/api/presets/restore":
+                            set_hidden(app.hidden_path, name, False)
+                        elif any(p["ja"] == name for p in load_my_presets(app.presets_path)):
+                            delete_my_preset(app.presets_path, name)   # 直した組み込みのセットなら、元に戻る
+                        elif name in builtins:
+                            set_hidden(app.hidden_path, name, True)
                         else:
-                            mine = delete_my_preset(app.presets_path, str(state.get("ja") or ""))
+                            raise UIError(f"セット「{name}」が見つかりません。")
                 except UIError as e:
                     return self._error(str(e))
                 except safety.SafetyError as e:
                     return self._error(f"[安全チェック] {e}")
-                return self._json({"my_presets": mine})
+                return self._json(tags_payload(app.presets_path, app.hidden_path, app.labels_path))
             m = re.fullmatch(r"/api/job/([0-9a-f]+)/stop", path)
             if m:
                 job = app.jobs.get(m.group(1))

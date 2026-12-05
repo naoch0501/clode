@@ -69,7 +69,9 @@ details.more summary { cursor: pointer; font-size: 13px; color: var(--sub); marg
 .empty-note { color: var(--sub); font-size: 13px; padding: 8px 0; }
 .grid figure.star::after { content: "★"; position: absolute; top: 4px; right: 6px; color: #facc15; font-size: 18px; text-shadow: 0 1px 3px rgba(0,0,0,.6); }
 .grid figure { position: relative; }
-.mylist { display: grid; gap: 6px; margin-top: 8px; }
+.mylist { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; margin-top: 8px; }
+#setList .it { flex-wrap: wrap; }
+#setList .it .nm { flex-basis: 100%; }
 .mylist .it { display: flex; align-items: center; gap: 6px; border: 1px solid var(--line); border-radius: 10px; padding: 6px 8px; }
 .mylist .it .nm { flex: 1; min-width: 0; }
 .mylist .it .nm b { display: block; font-size: 14px; }
@@ -186,6 +188,9 @@ details.paste select { max-width: 100%; min-width: 0; padding: 5px 8px; border: 
 .editor .hint { font-size: 12px; color: var(--sub); }
 .editor textarea { flex: 1; min-height: 50vh; width: 100%; padding: 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); font: 13px/1.5 ui-monospace, Menlo, Consolas, monospace; resize: vertical; white-space: pre-wrap; word-break: break-word; overflow: auto; }
 .editor .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+#setDlg .box > * { flex-shrink: 0; }
+#setDlg textarea { flex: none; }
+#setDlg #setCmd { min-height: 12vh; }
 .editor select { padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); max-width: 100%; }
 .ghost { position: fixed; pointer-events: none; z-index: 30; opacity: .9; transform: translate(-50%, -60%); box-shadow: 0 6px 20px rgba(0,0,0,.25); }
 .toast { position: fixed; left: 50%; bottom: calc(130px + env(safe-area-inset-bottom)); transform: translateX(-50%); background: var(--ink); color: var(--panel); padding: 8px 14px; border-radius: 8px; font-size: 13px; opacity: 0; transition: opacity .2s; pointer-events: none; z-index: 40; }
@@ -337,7 +342,7 @@ details.paste select { max-width: 100%; min-width: 0; padding: 5px 8px; border: 
     <div class="grid" id="grid"></div>
   </section>
   <section class="panel">
-    <h2>登録したセット</h2>
+    <h2>登録したセット <button class="btn" data-go="sets" style="font-size:12px;padding:2px 8px;margin-left:6px">⚙ セットを管理</button></h2>
     <div class="runs-note">気に入った結果は、下のフォルダの「このプロンプトを登録」で登録できます。登録したセットは ② の上に並びます。</div>
     <div class="mylist" id="myList"></div>
   </section>
@@ -347,8 +352,28 @@ details.paste select { max-width: 100%; min-width: 0; padding: 5px 8px; border: 
   </section>
 </div>
 
+<!-- セットの管理 ------------------------------------------------------------ -->
+<div class="view" id="v-sets">
+  <section class="panel">
+    <div class="actions" style="margin-top:0">
+      <button class="btn" data-go="scene">← ② に戻る</button>
+      <button class="btn primary" id="setNew">＋ 新しいセット</button>
+    </div>
+    <div class="runs-note">★ は自分で作ったセット、「組み込み」は最初から入っているセットです。どちらも直す・消すができます。組み込みを直しても元のファイルは変わらないので、「元に戻す」でいつでも戻せます。</div>
+    <div class="mylist" id="setList"></div>
+    <details class="more" id="hiddenBox">
+      <summary>消した組み込みのセット(<span id="hiddenCount">0</span>)</summary>
+      <div class="mylist" id="hiddenList"></div>
+    </details>
+  </section>
+</div>
+
 <!-- ⚙ 管理 ---------------------------------------------------------------- -->
 <div class="view" id="v-admin">
+  <section class="panel">
+    <h2>セット</h2>
+    <div class="actions" style="margin-top:0"><button class="btn" data-go="sets">⚙ セットを管理(直す・消す・新しく作る)</button></div>
+  </section>
   <section class="panel">
     <h2>比べる(エポック・LoRA の強さ)</h2>
     <label class="check"><input type="checkbox" id="cmpOn"> 比べて描く(同じシードで、選んだ LoRA × 強さを 1 組ずつ)</label>
@@ -431,6 +456,38 @@ details.paste select { max-width: 100%; min-width: 0; padding: 5px 8px; border: 
       <button class="btn primary" id="sitSave">登録</button>
       <button class="btn" id="sitSaveUse">登録して欄に入れる</button>
       <span style="flex:1"></span><button class="btn" id="sitClose">閉じる</button>
+    </div>
+  </div>
+</div>
+<div class="editor" id="setDlg">
+  <div class="box" style="width:min(720px,100%);overflow:auto">
+    <h3 id="setTitle">セットを直す</h3>
+    <input type="text" id="setName" maxlength="40" placeholder="名前(例: しゃがみくぱぁ)" style="padding:8px;border:1px solid var(--line);border-radius:8px;background:var(--bg)">
+    <label class="hint" for="setScene">ポジティブ(シーン)。タグを貼り付け。改行が混ざっていてもよい</label>
+    <textarea id="setScene" style="min-height:22vh" placeholder="solo, squatting, spread legs, smile, ..."></textarea>
+    <label class="hint" for="setNeg">ネガティブ。タグを貼り付け</label>
+    <textarea id="setNeg" style="min-height:12vh" placeholder="censored, multiple views, 1boy, ..."></textarea>
+    <div class="row">
+      <label for="setOutfit" style="font-size:13px">服装</label>
+      <select id="setOutfit">
+        <option value="default">そのキャラのいつもの服</option>
+        <option value="nude">全裸</option>
+        <option value="custom">服を指定</option>
+        <option value="preset">YAML の outfits の名前</option>
+      </select>
+      <input type="text" id="setOutfitPreset" placeholder="例: bunny" style="padding:6px 8px;border:1px solid var(--line);border-radius:8px;background:var(--bg);flex:1;min-width:120px">
+    </div>
+    <textarea id="setOutfitTags" style="min-height:8vh" placeholder="服のタグ(例: playboy bunny, rabbit ears, fishnet pantyhose)"></textarea>
+    <details class="paste">
+      <summary>コマンドから読み込む</summary>
+      <textarea id="setCmd" placeholder="python -m illustgen generate -c characters/... -s &quot;...&quot; --negative &quot;...&quot;"></textarea>
+      <div class="prow"><button class="btn" id="setCmdApply">読み込む(ポジティブ・ネガティブ・服装に分けて入れる)</button></div>
+    </details>
+    <div class="err" id="setErr"></div>
+    <div class="row">
+      <button class="btn primary" id="setSave">保存</button>
+      <button class="btn" id="setRevert" hidden>元に戻す</button>
+      <span style="flex:1"></span><button class="btn" id="setClose">閉じる</button>
     </div>
   </div>
 </div>
@@ -543,12 +600,14 @@ function renderPresets() {
       const d = document.createElement("button"); d.className = "del"; d.textContent = "×"; d.title = "このセットを消す";
       d.onclick = async () => {
         if (!confirm(`自分のセット「${p.ja}」を消しますか？`)) return;
-        try { TAGS.my_presets = (await api("/api/presets/delete", { ja: p.ja })).my_presets; renderPresets(); toast("消しました"); }
+        try { applyTags(await api("/api/presets/delete", { ja: p.ja })); toast("消しました"); }
         catch (e) { toast(e.message); }
       };
       w.append(b, d); box.appendChild(w);
     } else box.appendChild(b);
   }
+  const mg = document.createElement("button"); mg.className = "saveset"; mg.textContent = "⚙ セットを管理";
+  mg.onclick = () => showView("sets"); box.appendChild(mg);
   const sit = document.createElement("button"); sit.className = "saveset"; sit.textContent = "＋ シチュエーションを登録";
   sit.onclick = openSit; box.appendChild(sit);
   const save = document.createElement("button"); save.className = "saveset"; save.textContent = "＋ 今の内容をセットに登録";
@@ -600,7 +659,7 @@ async function saveSit(use) {
   if ((TAGS.my_presets || []).some(p => p.ja === body.ja) && !confirm(`「${body.ja}」はもうあります。上書きしますか？`)) return;
   try {
     const j = await api("/api/presets", body);
-    TAGS.my_presets = j.my_presets; renderPresets();
+    applyTags(j);
     $("#sitDlg").classList.remove("open"); $("#sitName").value = ""; $("#sitText").value = "";
     if (use) {
       if ((S.scene.length || S.negative.length) && !confirm(`「${body.ja}」で今の欄を置きかえますか？`)) { toast(`「${body.ja}」を登録しました`); return; }
@@ -712,7 +771,7 @@ async function saveSet() {
   if (!name) return;
   try {
     const j = await api("/api/presets", { ja: name, scene: S.scene, outfit: S.outfit, negative: S.negative, outfit_mode: S.outfitMode, outfit_preset: S.outfitPreset });
-    TAGS.my_presets = j.my_presets; renderPresets(); toast(`「${name}」を登録しました`);
+    applyTags(j); toast(`「${name}」を登録しました`);
   } catch (e) { toast(e.message); $("#err").textContent = e.message; }
 }
 
@@ -827,17 +886,105 @@ function addTyped(zoneEl, text) {
   }
 }
 
+// --- セットの管理 -------------------------------------------------------------------
+function applyTags(j) {
+  for (const k of ["presets", "builtin_presets", "hidden_presets", "my_presets"]) if (j[k]) TAGS[k] = j[k];
+  renderPresets(); if ($("#v-sets").classList.contains("active")) renderSetList();
+}
+const outfitKind = p => p.no_outfit ? "全裸" : p.outfit_preset ? "👗 " + p.outfit_preset : p.outfit ? "服を指定" : "いつもの服";
+function renderSetList() {
+  const box = $("#setList"); box.innerHTML = "";
+  const builtinNames = new Set((TAGS.builtin_presets || []).map(p => p.ja));
+  const rows = [...(TAGS.my_presets || []).map(p => ({ ...p, kind: builtinNames.has(p.ja) ? "組み込み(直した)" : "★ 自分" })),
+                ...(TAGS.presets || []).map(p => ({ ...p, kind: "組み込み" }))];
+  for (const p of rows) {
+    const it = document.createElement("div"); it.className = "it";
+    it.innerHTML = `<div class="nm"><b></b><small></small></div><button class="btn" data-a="edit">直す</button><button class="btn" data-a="dup">複製</button><button class="btn" data-a="use">使う</button><button class="btn" data-a="del"></button>`;
+    it.querySelector("b").textContent = p.ja;
+    it.querySelector("small").textContent = `${p.kind}・${outfitKind(p)}・${p.scene}`;
+    const edited = p.kind === "組み込み(直した)";
+    it.querySelector("[data-a=del]").textContent = edited ? "元に戻す" : "消す";
+    it.querySelector("[data-a=edit]").onclick = () => openSetEdit(p, false);
+    it.querySelector("[data-a=dup]").onclick = () => openSetEdit(p, true);
+    it.querySelector("[data-a=use]").onclick = () => {
+      if ((S.scene.length || S.negative.length) && !confirm(`「${p.ja}」で今の欄を置きかえますか？`)) return;
+      usePreset(p); showView("scene");
+    };
+    it.querySelector("[data-a=del]").onclick = async () => {
+      const msg = edited ? `「${p.ja}」を直す前の組み込みのセットに戻しますか？` : p.kind === "組み込み" ? `組み込みのセット「${p.ja}」を消しますか？(下の「消した組み込みのセット」から戻せます)` : `「${p.ja}」を消しますか？`;
+      if (!confirm(msg)) return;
+      try { applyTags(await api("/api/presets/delete", { ja: p.ja })); toast(edited ? "元に戻しました" : "消しました"); } catch (e) { toast(e.message); }
+    };
+    box.appendChild(it);
+  }
+  if (!rows.length) box.innerHTML = `<span class="empty-note">セットがありません。「＋ 新しいセット」で作れます。</span>`;
+  const hidden = (TAGS.builtin_presets || []).filter(p => p.hidden);
+  $("#hiddenCount").textContent = hidden.length; $("#hiddenBox").hidden = !hidden.length;
+  const hb = $("#hiddenList"); hb.innerHTML = "";
+  for (const p of hidden) {
+    const it = document.createElement("div"); it.className = "it";
+    it.innerHTML = `<div class="nm"><b></b><small></small></div><button class="btn">戻す</button>`;
+    it.querySelector("b").textContent = p.ja; it.querySelector("small").textContent = p.scene;
+    it.querySelector("button").onclick = async () => {
+      try { applyTags(await api("/api/presets/restore", { ja: p.ja })); toast("戻しました"); } catch (e) { toast(e.message); }
+    };
+    hb.appendChild(it);
+  }
+}
+// 改行や「Positive」などの見出しが混ざっていても、タグだけにする
+const cleanTags = t => parseTags(String(t || "").replace(/^\s*-*\s*(positive|negative|ポジティブ|ネガティブ)\s*-*\s*:?\s*$/gim, "").replace(/\r?\n/g, ", ")).map(fmt).join(", ");
+function setOutfitUI() {
+  const m = $("#setOutfit").value;
+  $("#setOutfitTags").hidden = m !== "custom"; $("#setOutfitPreset").hidden = m !== "preset";
+}
+let setOld = "";
+function openSetEdit(p, dup) {
+  p = p || {};
+  setOld = dup ? "" : (p.ja || "");
+  $("#setTitle").textContent = !p.ja ? "新しいセット" : dup ? `「${p.ja}」を複製` : `「${p.ja}」を直す`;
+  $("#setName").value = dup ? `${p.ja}_2`.slice(0, 40) : (p.ja || "");
+  $("#setScene").value = p.scene || ""; $("#setNeg").value = p.negative || "";
+  $("#setOutfit").value = p.no_outfit ? "nude" : p.outfit_preset ? "preset" : p.outfit ? "custom" : "default";
+  $("#setOutfitTags").value = p.outfit || ""; $("#setOutfitPreset").value = p.outfit_preset || "";
+  $("#setCmd").value = ""; $("#setErr").textContent = "";
+  const builtin = (TAGS.builtin_presets || []).some(b => b.ja === p.ja);
+  $("#setRevert").hidden = dup || !builtin || !(TAGS.my_presets || []).some(m => m.ja === p.ja);
+  setOutfitUI(); $("#setDlg").classList.add("open");
+}
+function setFromCommand() {
+  const r = parseCommand($("#setCmd").value);
+  if (!r.scene) { $("#setErr").textContent = "コマンドに -s のタグが見つかりませんでした"; return; }
+  $("#setScene").value = cleanTags(r.scene); $("#setNeg").value = cleanTags(r.negative || "");
+  $("#setOutfit").value = r.no_outfit ? "nude" : r.outfit_preset ? "preset" : r.outfit ? "custom" : "default";
+  $("#setOutfitTags").value = r.outfit || ""; $("#setOutfitPreset").value = r.outfit_preset || "";
+  if (!$("#setName").value && r.name) $("#setName").value = r.name.slice(0, 40);
+  setOutfitUI(); $("#setErr").textContent = ""; toast("読み込みました。確かめて「保存」を押してください");
+}
+async function saveSetEdit() {
+  const name = $("#setName").value.trim(), scene = cleanTags($("#setScene").value);
+  if (!name) return ($("#setErr").textContent = "名前を入れてください");
+  if (!scene) return ($("#setErr").textContent = "ポジティブ(シーン)にタグを入れてください");
+  const mode = $("#setOutfit").value;
+  const body = { ja: name, old: setOld, scene, negative: cleanTags($("#setNeg").value), outfit_mode: mode,
+                 outfit: mode === "custom" ? cleanTags($("#setOutfitTags").value) : "", outfit_preset: mode === "preset" ? $("#setOutfitPreset").value.trim() : "" };
+  if (mode === "preset" && !body.outfit_preset) return ($("#setErr").textContent = "outfits の名前を入れてください");
+  if (!setOld && [...(TAGS.my_presets || []), ...(TAGS.presets || [])].some(p => p.ja === name) && !confirm(`「${name}」はもうあります。上書きしますか？`)) return;
+  try { applyTags(await api("/api/presets", body)); $("#setDlg").classList.remove("open"); toast(`「${name}」を保存しました`); }
+  catch (e) { $("#setErr").textContent = e.message; }
+}
+
 // --- 画面(タブ)の切り替え -------------------------------------------------------
-const VIEWS = { char: "① キャラを選ぶ", scene: "② シーンを決める", result: "③ 結果", admin: "管理" };
+const VIEWS = { char: "① キャラを選ぶ", scene: "② シーンを決める", result: "③ 結果", admin: "管理", sets: "セットの管理" };
 function showView(name) {
   if (!VIEWS[name]) name = "char";
   for (const v of $$(".view")) v.classList.toggle("active", v.id === "v-" + name);
-  for (const b of $$(".tabbar button")) b.setAttribute("aria-current", b.dataset.go === name ? "page" : "false");
+  for (const b of $$(".tabbar button")) b.setAttribute("aria-current", b.dataset.go === (name === "sets" ? "scene" : name) ? "page" : "false");
   $("#hTitle").textContent = VIEWS[name];
   store.set("illustgen-ui:view", name);
   window.scrollTo(0, 0);
   if (name === "result") { loadRecent(); renderMyList(); }
   if (name === "admin") loadTrain();
+  if (name === "sets") renderSetList();
 }
 const outPath = rel => "/out/" + rel.split("/").map(encodeURIComponent).join("/");
 function renderHeader() {
@@ -926,12 +1073,12 @@ function renderMyList() {
     };
     it.querySelector("[data-a=ren]").onclick = async () => {
       const to = (prompt("新しい名前", p.ja) || "").trim(); if (!to || to === p.ja) return;
-      try { TAGS.my_presets = (await api("/api/presets/rename", { ja: p.ja, to })).my_presets; renderPresets(); toast("名前を変えました"); }
+      try { applyTags(await api("/api/presets/rename", { ja: p.ja, to })); toast("名前を変えました"); }
       catch (e) { toast(e.message); }
     };
     it.querySelector("[data-a=del]").onclick = async () => {
       if (!confirm(`自分のセット「${p.ja}」を消しますか？`)) return;
-      try { TAGS.my_presets = (await api("/api/presets/delete", { ja: p.ja })).my_presets; renderPresets(); toast("消しました"); }
+      try { applyTags(await api("/api/presets/delete", { ja: p.ja })); toast("消しました"); }
       catch (e) { toast(e.message); }
     };
     box.appendChild(it);
@@ -1377,6 +1524,14 @@ async function init() {
   catch (e) { $("#err").textContent = "読み込めませんでした: " + e.message; return; }
   for (const cat of TAGS.categories) for (const t of cat.tags) (cat.zone === "negative" ? JA_NEG : JA).set(t.tag.toLowerCase(), t.ja);
   MY = new Map(Object.entries(TAGS.my_labels || {}));
+  $("#setNew").onclick = () => openSetEdit(null, false);
+  $("#setSave").onclick = saveSetEdit; $("#setCmdApply").onclick = setFromCommand;
+  $("#setClose").onclick = () => $("#setDlg").classList.remove("open");
+  $("#setOutfit").onchange = setOutfitUI;
+  $("#setRevert").onclick = async () => {
+    if (!confirm(`「${setOld}」を直す前の組み込みのセットに戻しますか？`)) return;
+    try { applyTags(await api("/api/presets/delete", { ja: setOld })); $("#setDlg").classList.remove("open"); toast("元に戻しました"); } catch (e) { $("#setErr").textContent = e.message; }
+  };
   $("#lblSave").onclick = () => saveLabel($("#lblText").value.trim());
   $("#lblDel").onclick = () => saveLabel("");
   $("#lblClose").onclick = () => $("#lblDlg").classList.remove("open");
