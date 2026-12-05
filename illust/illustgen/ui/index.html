@@ -191,6 +191,13 @@ details.paste select { max-width: 100%; min-width: 0; padding: 5px 8px; border: 
 #setDlg .box > * { flex-shrink: 0; }
 #setDlg textarea { flex: none; }
 #setDlg #setCmd { min-height: 12vh; }
+#bodyBox summary { cursor: pointer; font-size: 15px; }
+.brow { display: grid; grid-template-columns: 7.5em minmax(0, 1fr) 6.5em; gap: 8px; align-items: center; padding: 6px 0; border-bottom: 1px dashed var(--line); }
+.brow .bl { font-size: 13px; color: var(--sub); }
+.brow.on .bl { color: var(--ink); font-weight: 700; }
+.brow input[type=range] { width: 100%; min-width: 0; }
+.brow .bv { font-size: 13px; text-align: right; }
+.brow .bt { grid-column: 1 / -1; font: 11px/1.4 ui-monospace, Menlo, Consolas, monospace; color: var(--sub); word-break: break-word; }
 .tgadd { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr) 64px; gap: 6px; margin: 8px 0; }
 .tgadd input, #tgDlg input, #tgSearch { min-width: 0; padding: 7px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); font-size: 14px; }
 .tgadd button { grid-column: 1 / -1; }
@@ -295,6 +302,14 @@ details.paste select { max-width: 100%; min-width: 0; padding: 5px 8px; border: 
       <div class="addrow"><input placeholder="描かせたくないタグを追加(日本語でも可)"><button>追加</button></div>
       <div class="jaCands"></div>
     </div>
+  </section>
+  <section class="panel" id="bodyPanel">
+    <details id="bodyBox">
+      <summary><b>体の調整(スライダー)</b> <span id="bodyCount" class="runs-note"></span></summary>
+      <div class="runs-note">真ん中の「指定なし」はキャラのまま。動かすと、そのタグがシーンに、反対のタグがネガティブに入ります(コマンドで確かめられます)。キャラごとに覚えます。</div>
+      <div id="bodyRows"></div>
+      <div class="actions"><button class="btn" id="bodyReset">全部 指定なしに戻す</button></div>
+    </details>
   </section>
   <section class="panel" id="palettePanel">
     <h2>タグ置き場(タップで追加、ドラッグで欄に入れる) <button class="btn" data-go="tags" style="font-size:12px;padding:2px 8px;margin-left:6px">⚙ 管理</button></h2>
@@ -1270,6 +1285,7 @@ function buildState() {
   return {
     character: $("#character").value, rating: $("#r18").checked ? "r18" : "general",
     scene: S.scene, outfit: S.outfit, negative: S.negative, outfit_mode: S.outfitMode, outfit_preset: S.outfitPreset,
+    body: bodyState(),
     hairstyle: $("#hairstyle").value,
     lora: loraName || null, lora_strength: loraName ? ls : null,
     style: styleSel || null,
@@ -1293,8 +1309,10 @@ function saveLocal() {
 function loadLocal(id) {
   fillSelects(); applyDefaults();
   const v = store.get("illustgen-ui:" + id);
+  S.body = {};
   if (v) {
     Object.assign(S, v.S || {});
+    if (!S.body || typeof S.body !== "object") S.body = {};
     for (const [k, sel] of [["hair", "#hairstyle"], ["lora", "#lora"], ["style", "#style"], ["ls", "#loraStrength"], ["ss", "#styleStrength"], ["cfg", "#cfg"], ["count", "#count"], ["name", "#name"]])
       if (v[k] != null) $(sel).value = v[k];
     if (v.r18 != null) $("#r18").checked = v.r18;
@@ -1304,13 +1322,14 @@ function loadLocal(id) {
     if (v.avoid != null) $("#avoidOutfit").checked = v.avoid;
     for (const i of $$("#also input")) i.checked = (v.also || []).includes(i.value);
   }
+  renderBody();
 }
 
 // --- コマンドと生成 -------------------------------------------------------
 let cmdTimer = null, lastCommand = "", lastCommands = [];
 function changed() { renderZones(); outputs(); saveLocal(); clearTimeout(cmdTimer); cmdTimer = setTimeout(refreshCommand, 200); }
 async function refreshCommand() {
-  const n = [...S.scene, ...S.outfit, ...S.negative].filter(c => Math.abs(c.w - 1) > 1e-6).length;
+  const n = [...S.scene, ...S.outfit, ...S.negative].filter(c => Math.abs(c.w - 1) > 1e-6).length + bodyWeighted();
   const warn = $("#warn");
   warn.hidden = n <= 6;
   warn.textContent = `強さを付けたタグが ${n} 個あります。多いと色が崩れやすいので、6 個くらいまでがおすすめです。`;
@@ -1577,6 +1596,44 @@ function openLightbox(rel, seed) {
   lb.classList.add("open");
 }
 
+// --- 体の調整(スライダー) ------------------------------------------------------
+const bodyDefs = () => TAGS.body_sliders || [];
+function bodyState() {
+  const out = {};
+  for (const d of bodyDefs()) { const v = +((S.body || {})[d.id] || 0); if (v && d.levels[String(v)]) out[d.id] = v; }
+  return out;
+}
+function bodyWeighted() {
+  let n = 0;
+  for (const d of bodyDefs()) { const lv = d.levels[String(bodyState()[d.id] || 0)]; if (lv) n += lv.pos.filter(t => /:\d/.test(t)).length; }
+  return n;
+}
+function bodyRowText(row, d, v) {
+  const lv = d.levels[String(v)] || d.levels["0"];
+  row.classList.toggle("on", !!v);
+  row.querySelector(".bv").textContent = lv.ja;
+  row.querySelector(".bt").textContent = v ? [lv.pos.join(", "), lv.neg.length ? "ネガ: " + lv.neg.join(", ") : ""].filter(Boolean).join(" / ") : "";
+}
+function bodyCount() {
+  const n = Object.keys(bodyState()).length;
+  $("#bodyCount").textContent = n ? `(${n} 個 指定中)` : "";
+}
+function renderBody() {
+  const box = $("#bodyRows"); box.innerHTML = "";
+  $("#bodyPanel").hidden = !bodyDefs().length;
+  for (const d of bodyDefs()) {
+    const row = document.createElement("div"); row.className = "brow";
+    row.innerHTML = `<label class="bl"></label><input type="range" step="1"><span class="bv"></span><div class="bt"></div>`;
+    const r = row.querySelector("input");
+    r.min = d.min; r.max = d.max; r.value = bodyState()[d.id] || 0; r.id = "body-" + d.id;
+    row.querySelector("label").textContent = d.ja; row.querySelector("label").htmlFor = r.id;
+    r.oninput = () => { S.body = { ...(S.body || {}), [d.id]: +r.value }; bodyRowText(row, d, +r.value); bodyCount(); changed(); };
+    bodyRowText(row, d, +r.value);
+    box.appendChild(row);
+  }
+  bodyCount();
+}
+
 // --- タグ置き場の管理 ---------------------------------------------------------
 function buildDict() {
   JA.clear(); JA_NEG.clear();
@@ -1727,7 +1784,8 @@ async function init() {
   const last = store.get("illustgen-ui:last");
   if (last && META.characters.some(c => c.id === last)) sel.value = last;
   loadLocal(sel.value);
-  renderTabs(); renderPalette(); renderPresets(); renderCharCards(); changed(); attachRunning();
+  renderTabs(); renderPalette(); renderPresets(); renderCharCards(); renderBody(); changed(); attachRunning();
+  $("#bodyReset").onclick = () => { S.body = {}; renderBody(); changed(); toast("体の調整を戻しました"); };
   for (const b of $$("[data-go]")) b.onclick = () => showView(b.dataset.go);
   $("#curChar").onclick = () => showView("char");
   $("#stop2").onclick = stopJob;

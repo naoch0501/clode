@@ -346,6 +346,100 @@ def mytags_op(path: Path, state: dict) -> dict:
     return out
 
 
+# --- 体の調整(② のスライダー) -----------------------------------------------------------
+# 段階ごとに (値, 画面の名前, シーンに足すタグ, ネガティブに足すタグ)。0 は「指定なし」= キャラのまま。
+# 強さは 1.1〜1.4 に抑える(強さを付けすぎると色が崩れやすい)。安全チェックで止まる語は使わない。
+BODY_SLIDERS = [
+    {"id": "breasts", "ja": "胸の大きさ", "levels": [
+        (0, "指定なし", [], []),
+        (1, "小さめ", ["(small breasts:1.2)"], ["large breasts", "huge breasts", "gigantic breasts"]),
+        (2, "ふつう", ["(medium breasts:1.2)"], ["huge breasts", "gigantic breasts"]),
+        (3, "大きめ", ["(large breasts:1.2)"], ["small breasts", "gigantic breasts"]),
+        (4, "とても大きい", ["(huge breasts:1.2)"], ["small breasts", "medium breasts"]),
+        (5, "爆乳", ["(gigantic breasts:1.2)"], ["small breasts", "medium breasts"]),
+    ]},
+    {"id": "spread", "ja": "胸の開き方", "levels": [
+        (-3, "寄せる(強)", ["(cleavage:1.3)", "(breasts squeezed together:1.3)"], ["breasts apart", "wide-set breasts"]),
+        (-2, "寄せる", ["(cleavage:1.2)", "(breasts squeezed together:1.2)"], ["breasts apart", "wide-set breasts"]),
+        (-1, "少し寄せる", ["cleavage", "(breasts squeezed together:1.1)"], ["breasts apart"]),
+        (0, "指定なし", [], []),
+        (1, "少し開く", ["(breasts apart:1.1)"], ["breasts squeezed together"]),
+        (2, "左右に開く", ["(breasts apart:1.2)", "(wide-set breasts:1.1)"], ["cleavage", "breasts squeezed together"]),
+        (3, "大きく開く", ["(breasts apart:1.3)", "(wide-set breasts:1.2)"], ["cleavage", "breasts squeezed together"]),
+    ]},
+    {"id": "nipples", "ja": "乳首の大きさ", "levels": [
+        (-2, "小さい", ["(small nipples:1.2)"], ["large nipples", "long nipples"]),
+        (-1, "少し小さい", ["(small nipples:1.1)"], ["large nipples"]),
+        (0, "指定なし", [], []),
+        (1, "少し大きい", ["(large nipples:1.1)"], ["small nipples"]),
+        (2, "大きい", ["(large nipples:1.2)"], ["small nipples", "inverted nipples"]),
+        (3, "太く大きい", ["(large nipples:1.3)", "(thick nipples:1.2)"], ["small nipples", "inverted nipples"]),
+    ]},
+    {"id": "areolae", "ja": "乳輪の大きさ", "levels": [
+        (-2, "小さい", ["(small areolae:1.2)"], ["large areolae"]),
+        (-1, "少し小さい", ["(small areolae:1.1)"], ["large areolae"]),
+        (0, "指定なし", [], []),
+        (1, "少し大きい", ["(large areolae:1.2)"], ["small areolae"]),
+        (2, "大きい", ["(large areolae:1.3)"], ["small areolae"]),
+        (3, "でか乳輪", ["(large areolae:1.4)"], ["small areolae"]),
+    ]},
+    {"id": "puffy", "ja": "乳輪のぷっくり", "levels": [
+        (-1, "平ら", [], ["puffy nipples"]),
+        (0, "指定なし", [], []),
+        (1, "少し", ["(puffy nipples:1.1)"], []),
+        (2, "ぷっくり", ["(puffy nipples:1.2)"], []),
+        (3, "かなり", ["(puffy nipples:1.3)"], []),
+    ]},
+    {"id": "pubic", "ja": "陰毛の量", "levels": [
+        (-1, "無毛", ["(shaved pussy:1.2)"], ["pubic hair", "female pubic hair"]),
+        (0, "指定なし", [], []),
+        (1, "少し", ["(sparse pubic hair:1.2)", "female pubic hair"], ["shaved pussy", "excessive pubic hair"]),
+        (2, "ふつう", ["(female pubic hair:1.2)"], ["shaved pussy"]),
+        (3, "多い", ["(female pubic hair:1.3)", "(excessive pubic hair:1.2)"], ["shaved pussy", "sparse pubic hair"]),
+    ]},
+]
+
+
+def body_sliders_payload() -> list[dict]:
+    return [{"id": s["id"], "ja": s["ja"], "min": s["levels"][0][0], "max": s["levels"][-1][0],
+             "levels": {str(v): {"ja": ja, "pos": pos, "neg": neg} for v, ja, pos, neg in s["levels"]}}
+            for s in BODY_SLIDERS]
+
+
+def body_tags(body) -> tuple[list[str], list[str]]:
+    """スライダーの値から、シーンに足すタグとネガティブに足すタグを作る。"""
+    pos, neg = [], []
+    if not body:
+        return pos, neg
+    if not isinstance(body, dict):
+        raise UIError("体の調整の値が正しくありません。")
+    known = {s["id"]: s for s in BODY_SLIDERS}
+    for key, val in body.items():
+        if key not in known:
+            raise UIError(f"体の調整に '{key}' はありません。")
+        try:
+            v = int(val or 0)
+        except (TypeError, ValueError):
+            raise UIError(f"{known[key]['ja']} の値が数字ではありません。")
+        level = next((lv for lv in known[key]["levels"] if lv[0] == v), None)
+        if level is None:
+            raise UIError(f"{known[key]['ja']} の値 {v} は使えません。")
+        pos += level[2]
+        neg += level[3]
+    return pos, neg
+
+
+def _add_missing(text: str, tags: list[str]) -> str:
+    """欄にない(強さを除いて同じでない)タグだけを後ろに足す。"""
+    have = {_plain(t) for t in text.split(",")}
+    new = []
+    for t in tags:
+        if _plain(t) not in have:
+            have.add(_plain(t))
+            new.append(t)
+    return ", ".join(p for p in (text, ", ".join(new)) if p)
+
+
 def tags_payload(presets_path: Path, hidden_path: Path, labels_path: Path,
                  my_tags_path: Path | None = None) -> dict:
     """タグの辞書とセット。組み込みのセットは、隠したものと、同じ名前の自分のセットがあるものを除く。"""
@@ -358,7 +452,8 @@ def tags_payload(presets_path: Path, hidden_path: Path, labels_path: Path,
             "builtin_categories": [{"id": c["id"], "ja": c["ja"]} for c in tags.get("categories", []) or []],
             "presets": [p for p in builtin if p["ja"] not in hidden and p["ja"] not in names],
             "builtin_presets": [{**p, "hidden": p["ja"] in hidden, "edited": p["ja"] in names} for p in builtin],
-            "hidden_presets": hidden, "my_presets": mine, "my_labels": load_my_labels(labels_path)}
+            "hidden_presets": hidden, "my_presets": mine, "my_labels": load_my_labels(labels_path),
+            "body_sliders": body_sliders_payload()}
 
 
 def delete_my_preset(path: Path, name: str) -> list[dict]:
@@ -701,6 +796,8 @@ def build_args(state: dict, root: Path = ROOT, cid: str | None = None, main: boo
     scene = join_tags(state.get("scene"))
     if not scene:
         raise UIError("シーンの欄にタグを1つ以上入れてください。")
+    body_pos, body_neg = body_tags(state.get("body"))
+    scene = _add_missing(scene, body_pos)
     safety.check_prompt(scene, "シーン")
     args = ["generate", "-c", f"characters/{cid}"]
     if state.get("rating", "r18") == "r18":
@@ -769,7 +866,8 @@ def build_args(state: dict, root: Path = ROOT, cid: str | None = None, main: boo
     if hires and hires > 1.0:
         args += ["--hires", f"{hires:g}"]
     args += ["-s", scene]
-    negative = join_tags(state.get("negative"))
+    in_scene = {_plain(t) for t in scene.split(",")}   # シーンに自分で入れたタグは、ネガティブに入れない
+    negative = _add_missing(join_tags(state.get("negative")), [t for t in body_neg if _plain(t) not in in_scene])
     if state.get("avoid_own_outfit", True) and mode in ("nude", "custom", "preset") and char.get("outfit"):
         # 服を替えたときは、そのキャラの普段の服が混ざらないようにネガティブに入れる
         worn = join_tags(state.get("outfit")) if mode == "custom" else \
