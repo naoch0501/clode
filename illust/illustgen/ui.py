@@ -92,6 +92,15 @@ def load_tags() -> dict:
     return yaml.safe_load((UI_DIR / "tags.yaml").read_text(encoding="utf-8"))
 
 
+def load_tag_ja() -> dict[str, str]:
+    """欄のタグに出す日本語の訳(付属の辞書 ui/tag_ja.yaml)。キーは小文字。"""
+    try:
+        data = yaml.safe_load((UI_DIR / "tag_ja.yaml").read_text(encoding="utf-8")) or {}
+    except (OSError, yaml.YAMLError):
+        return {}
+    return {str(k).strip().lower(): str(v).strip() for k, v in data.items() if k and v} if isinstance(data, dict) else {}
+
+
 # --- 自分で登録したセット（illust/my_presets.yaml。git には入れない） ---------------------
 def load_my_presets(path: Path) -> list[dict]:
     if not path.exists():
@@ -477,7 +486,7 @@ def tags_payload(presets_path: Path, hidden_path: Path, labels_path: Path,
             "presets": [p for p in builtin if p["ja"] not in hidden and p["ja"] not in names],
             "builtin_presets": [{**p, "hidden": p["ja"] in hidden, "edited": p["ja"] in names} for p in builtin],
             "hidden_presets": hidden, "my_presets": mine, "my_labels": load_my_labels(labels_path),
-            "body_sliders": body_sliders_payload()}
+            "body_sliders": body_sliders_payload(), "tag_ja": load_tag_ja()}
 
 
 def delete_my_preset(path: Path, name: str) -> list[dict]:

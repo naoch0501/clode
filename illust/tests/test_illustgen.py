@@ -612,6 +612,17 @@ def test_body_sliders(tmp_path):
     assert [s["id"] for s in pl["sliders"]] == ["spread", "nipples", "areolae", "puffy", "pubic"]
 
 
+def test_tag_ja(tmp_path):
+    """欄のタグの日本語の訳(付属の辞書): 読める・訳が短い・安全チェックで止まる語がない・/api/tags で配る。"""
+    from illustgen import ui
+    d = ui.load_tag_ja()
+    assert len(d) > 300 and d["upturned eyes"] == "上目づかい" and d["bar censor"]
+    for k, v in d.items():
+        assert k == k.lower() and v and len(v) <= 40
+        ui.safety.check_prompt(k, "訳の辞書")
+    assert ui.tags_payload(tmp_path / "a", tmp_path / "b", tmp_path / "c")["tag_ja"] == d
+
+
 def test_ui_build_args(tmp_path):
     from illustgen import ui
     root = ui_root(tmp_path)

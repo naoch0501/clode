@@ -1,0 +1,505 @@
+# ② の欄のタグに出す日本語の訳(タグ → 訳)。タグ置き場の辞書と自分の名前にないタグだけに使う。
+# 足したいときは、ここに「タグ: 訳」を足す(タグは小文字・強さなし)。安全チェックで止まる語は入れない。
+
+# --- 構図・アングル・人数 ---
+solo: 1人
+1girl: 女の子1人
+1boy: 男1人
+2boys: 男2人
+3boys: 男3人
+4boys: 男4人
+multiple boys: 男が何人も
+multiple girls: 女の子が何人も
+2girls: 女の子2人
+pov: 主観視点
+pov crotch: 股間からの主観
+from above: 上から見下ろす
+from below: 下から見上げる
+from side: 横から
+from behind: 後ろから
+front view: 正面
+side view: 横向き
+back view: 後ろ姿
+straight-on: 真正面
+dutch angle: 斜めの構図
+low angle: あおり
+high angle: 俯瞰
+foreshortening: 遠近の強調
+wide shot: 引きの構図
+close-up: アップ
+full body: 全身
+upper body: 上半身
+lower body: 下半身
+cowboy shot: 太ももから上
+portrait: 顔まわり
+torso focus: 胴体中心
+head out of frame: 頭が画面の外
+eyes out of frame: 目元が画面の外
+cropped legs: 脚が切れる
+cropped feet: 足先が切れる
+out of frame: 画面の外
+feet visible: 足先まで見える
+character sheet: 設定画
+multiple views: いろいろな角度
+reference sheet: 資料画
+facing viewer: こちらを向く
+facing mirror: 鏡に向かう
+looking at viewer: こちらを見る
+looking up: 見上げる
+looking down: 見下ろす
+looking up at viewer: 上目でこちらを見る
+looking down at viewer: 見下ろしてこちらを見る
+looking away: 目をそらす
+looking back: 振り返る
+looking at phone: スマホを見る
+looking at penis: ペニスを見る
+looking at mirror: 鏡を見る
+
+# --- 表情・目・口 ---
+smile: 笑顔
+happy: うれしそう
+grin: にやり
+smirk: ニヤニヤ
+blush: 赤面
+embarrassed: 恥ずかしがる
+shy: 照れる
+cute: かわいい
+aroused: 興奮
+heavy breathing: 息が荒い
+ahegao: アヘ顔
+rolling eyes: 白目をむく
+half-closed eyes: 半目
+closed eyes: 目を閉じる
+one eye closed: ウインク
+wink: ウインク
+upturned eyes: 上目づかい
+heart-shaped pupils: ハート目
+symbol-shaped pupils: 記号の瞳
+glowing eyes: 光る目
+empty eyes: 虚ろな目
+tears: 涙
+crying: 泣く
+sad: 悲しい
+scared: おびえる
+fear: 恐怖
+pained expression: 苦しそうな顔
+surprised: 驚く
+neutral expression: 無表情
+expressionless: 無表情
+serious: 真剣
+passionate: 熱っぽい
+open mouth: 口を開ける
+closed mouth: 口を閉じる
+half-open mouth: 半開きの口
+tongue out: 舌を出す
+tongue: 舌
+biting lip: 唇をかむ
+puckered lips: 唇をとがらせる
+drooling: よだれ
+saliva: 唾液
+saliva trail: 唾液の糸
+saliva string: 唾液の糸(つながる)
+sweat: 汗
+sweatdrop: 汗のしずく
+steam: 湯気
+detailed eyes: 目の描き込み
+beautiful eyes: きれいな目
+visible eyes: 目が見える
+eyes: 目
+
+# --- ポーズ・手 ---
+standing: 立つ
+sitting: 座る
+kneeling: ひざ立ち
+squatting: しゃがむ
+lying: 寝そべる
+lying on back: 仰向け
+on back: 仰向け
+on stomach: うつ伏せ
+on side: 横向きに寝る
+on all fours: 四つんばい
+bent over: 前かがみ
+leaning forward: 前のめり
+arched back: 背中を反らす
+standing on one leg: 片脚立ち
+standing split: I字バランス
+leg up: 脚を上げる
+legs up: 両脚を上げる
+spread legs: 脚を開く
+legs apart: 脚を開いて立つ
+m legs: M字開脚
+knees up: ひざを立てる
+knees together: ひざを閉じる
+crossed legs: 脚を組む
+flexible: 体が柔らかい
+stretching: 伸び
+arms up: 両腕を上げる
+arm up: 片腕を上げる
+arms at sides: 腕を下ろす
+arms behind back: 後ろ手
+hand on hip: 腰に手
+hands on hips: 両手を腰に
+hand up: 手を上げる
+one hand up: 片手を上げる
+waving: 手を振る
+v: ピース
+double v: ダブルピース
+heart hands: 手でハート
+blowing kiss: 投げキッス
+fellatio gesture: フェラのジェスチャー
+hand near mouth: 口元に手
+one hand near mouth: 片手を口元に
+both hands near mouth: 両手を口元に
+finger to mouth: 口に指
+hand over eyes: 手で目を隠す
+covering eyes: 目を隠す
+covering eyes with one hand: 片手で目を隠す
+covering eyes with both hands: 両手で目を隠す
+arm over eyes: 腕で目を覆う
+covering face: 顔を隠す
+hands on own face: 両手で顔を覆う
+covering mouth: 口を隠す
+head tilt: 首をかしげる
+holding: 持つ
+holding food: 食べ物を持つ
+holding smartphone: スマホを持つ
+holding phone: スマホを持つ
+holding microphone: マイクを持つ
+holding handrail: つり革を持つ
+holding own leg: 自分の脚を持つ
+holding pom poms: ポンポンを持つ
+holding glass: グラスを持つ
+taking picture: 写真を撮る
+presenting: 見せつける
+fan service: ファンサ
+singing: 歌う
+grabbing own breast: 自分の胸をつかむ
+breast squeeze: 胸を寄せる・揉む
+hand on own chest: 胸に手
+covering breasts: 胸を隠す
+covering crotch: 股間を隠す
+hand between legs: 脚のあいだに手
+one hand on own crotch: 片手を股間に
+hand on own crotch: 股間に手
+both hands on crotch: 両手を股間に
+skirt lift: スカートたくし上げ
+lifting own skirt: 自分でスカートをめくる
+clothes pull: 服を引っぱる
+shirt lift: シャツをめくる
+spreading own pussy: くぱぁ
+spread pussy: くぱぁ
+
+# --- 体 ---
+breasts: 胸
+small breasts: 小さめの胸
+medium breasts: ふつうの胸
+large breasts: 大きい胸
+huge breasts: とても大きい胸
+gigantic breasts: 爆乳
+breasts apart: 胸が左右に離れる
+wide-set breasts: 離れ乳
+cleavage: 谷間
+breasts squeezed together: 寄せた胸
+sideboob: 横乳
+underboob: 下乳
+bouncing breasts: 揺れる胸
+sagging breasts: 垂れた胸
+nipples: 乳首
+areolae: 乳輪
+large areolae: 大きい乳輪
+small areolae: 小さい乳輪
+puffy nipples: ぷっくり乳首(乳輪)
+large nipples: 大きい乳首
+small nipples: 小さい乳首
+thick nipples: 太い乳首
+long nipples: 長い乳首
+erect nipples: 立った乳首
+inverted nipples: 陥没乳首
+flat nipples: 平らな乳首
+covered nipples: 服の上の乳首
+nipple slip: 乳首がはみ出る
+areola slip: 乳輪がはみ出る
+pussy: まんこ
+female pubic hair: 陰毛
+pubic hair: 陰毛
+sparse pubic hair: 薄い陰毛
+excessive pubic hair: 濃い陰毛
+shaved pussy: 無毛のまんこ
+clitoris: クリトリス
+anus: アナル
+ass: お尻
+thighs: 太もも
+thick thighs: むっちり太もも
+wide hips: 大きな腰
+narrow waist: くびれ
+navel: へそ
+toned stomach: 引き締まったお腹
+curvy: 曲線的な体
+collarbone: 鎖骨
+armpits: わき
+armpit hair: わき毛
+feet: 足
+barefoot: はだし
+shiny skin: つやのある肌
+sweaty: 汗だく
+mature female: 大人の女性
+adult woman: 大人の女性
+tall: 背が高い
+
+# --- 行為・液体 ---
+sex: セックス
+vaginal: 膣内
+group sex: 複数プレイ
+gangbang: 輪姦
+cowgirl position: 騎乗位
+girl on top: 女性が上
+straddling: またがる
+missionary: 正常位
+doggystyle: 後背位
+sex from behind: 後ろから
+fellatio: フェラ
+deepthroat: イラマチオ
+handjob: 手コキ
+double handjob: 両手コキ
+two-handed handjob: 両手で手コキ
+paizuri: パイズリ
+footjob: 足コキ
+cunnilingus: クンニ
+kiss: キス
+french kiss: ディープキス
+licking: 舐める
+groping: まさぐる
+grabbing breast from behind: 後ろから胸をつかむ
+hand under skirt: スカートの中に手
+fingering: 手マン
+fingering self: 自分でいじる
+female masturbation: オナニー
+masturbation: オナニー
+object insertion: 異物挿入
+vaginal object insertion: 膣に異物挿入
+dildo: ディルド
+dildo riding: ディルド騎乗
+vibrator: バイブ
+held down: 押さえつけられる
+after sex: 事後
+presenting pussy: まんこを見せつける
+cum: 精液
+cum in pussy: 中出し
+creampie: 中出し
+cum dripping from pussy: まんこから精液が垂れる
+cum on body: 体に精液
+covered in cum: 精液まみれ
+cum on breasts: 胸に精液
+cum on face: 顔に精液
+cum on clothes: 服に精液
+facial: 顔射
+bukkake: ぶっかけ
+excessive cum: 大量の精液
+cum pool: 精液だまり
+cum in mouth: 口内射精
+sticky: ねばつく
+pussy juice: マン汁
+dripping pussy juice: マン汁が垂れる
+pussy juice trail: マン汁の糸
+pussy juice puddle: マン汁の水たまり
+excessive pussy juice: 大量のマン汁
+peeing: おしっこ
+urine: 尿
+wetting: おもらし
+squirting: 潮吹き
+penis: ペニス
+erection: 勃起
+faceless male: 顔のない男
+male face: 男の顔
+male body: 男の体
+male standing: 立っている男
+males standing: 立っている男たち
+male lying on back: 仰向けの男
+male behind girl: 後ろにいる男
+men waiting in line: 並ぶ男たち
+queue: 列
+line of men: 男の列
+
+# --- 服・小物 ---
+nude: 全裸
+completely nude: 完全な全裸
+clothed: 服を着ている
+open clothes: 服がはだけている
+open shirt: 前の開いたシャツ
+clothing aside: 服をずらす
+panties aside: パンツをずらす
+pulling panties aside with fingers: 指でパンツをずらす
+no panties: ノーパン
+no bra: ノーブラ
+breasts out: 胸を出す
+exposed breasts: 胸が露出
+clothes pinned open: 服を留めて開いたまま
+skirt pinned up: スカートを留めて上げたまま
+loose clothes: ゆるい服
+off shoulder: 肩出し
+bare shoulders: 肩が出ている
+covered chest: 胸元が隠れる
+closed yukata: 閉じた浴衣
+torn clothes: 破れた服
+wet clothes: 濡れた服
+see-through: 透け
+skirt: スカート
+pleated skirt: プリーツスカート
+miniskirt: ミニスカート
+panties: パンツ
+bra: ブラ
+shirt: シャツ
+white shirt: 白いシャツ
+blouse: ブラウス
+blazer: ブレザー
+pencil skirt: タイトスカート
+dress: ワンピース
+bikini: ビキニ
+white bikini: 白いビキニ
+swimsuit: 水着
+playboy bunny: バニーガール
+rabbit ears: うさ耳
+fishnet pantyhose: 網タイツ
+pantyhose: パンスト
+thighhighs: ニーソ
+high heels: ハイヒール
+yukata: 浴衣
+floral print: 花柄
+goldfish print: 金魚柄
+obi: 帯
+hair flower: 髪の花飾り
+kanzashi: かんざし
+apron: エプロン
+maid: メイド
+smartphone: スマホ
+phone: スマホ
+back of smartphone: スマホの裏側
+phone camera lens: スマホのカメラ
+phone case: スマホケース
+phone screen: スマホの画面
+glowing screen: 光る画面
+screen facing viewer: 画面がこちら向き
+microphone: マイク
+handheld microphone: 手持ちマイク
+microphone stand: マイクスタンド
+microphone cord: マイクのコード
+music notes: 音符
+blindfold: 目隠し
+heart: ハート
+floating hearts: 浮かぶハート
+used condom: 使用済みコンドーム
+tied condom: 結んだコンドーム
+condom wrapper: コンドームの袋
+condoms scattered on bed: ベッドに散らばるコンドーム
+condom: コンドーム
+chocolate banana: チョコバナナ
+chocolate-covered banana: チョコのかかったバナナ
+sprinkles: カラフルなトッピング
+food in mouth: 食べ物を咥える
+mouth hold: 口に咥える
+drinking glass: グラス
+drinking glass under crotch: 股の下のグラス
+glass on floor: 床のグラス
+pom poms: ポンポン
+
+# --- 場所・背景・光 ---
+indoors: 屋内
+outdoors: 屋外
+bedroom: 寝室
+bed: ベッド
+on bed: ベッドの上
+bedsheet: シーツ
+messy bed: 乱れたベッド
+bathroom: 浴室
+classroom: 教室
+office: オフィス
+train interior: 電車の中
+crowded train: 満員電車
+against train door: 電車のドアに押しつけ
+dressing room: 楽屋
+backstage: 舞台裏
+vanity mirror: 鏡台
+mirror with light bulbs: 電球つきの鏡
+makeup table: 化粧台
+cosmetics: 化粧品
+costume rack: 衣装のラック
+mirror: 鏡
+reflection: 映り込み
+mirror reflection: 鏡に映る
+on stage: ステージの上
+stage: ステージ
+spotlight: スポットライト
+stage lights: ステージの照明
+audience: 観客
+audience silhouettes: 観客のシルエット
+crowd in background: 後ろに観客
+event hall: イベント会場
+summer festival: 夏祭り
+festival stalls: 屋台
+paper lanterns: 提灯
+night: 夜
+beach: 海辺
+pool: プール
+simple background: 無地の背景
+white background: 白い背景
+pastel background: 淡い色の背景
+blurry background: ぼけた背景
+bokeh: 背景のぼけ
+soft lighting: やわらかい光
+warm lighting: 暖かい光
+bright lighting: 明るい光
+dim lighting: 薄暗い光
+even lighting: むらのない光
+bright: 明るい
+natural colors: 自然な色
+shadow: 影
+dark lighting: 暗い光
+
+# --- 品質・ネガティブでよく使う ---
+uncensored: 無修正
+censored: 修正あり
+bar censor: 棒線の修正
+censor bar: 修正の棒
+black bar: 黒い棒
+white bar: 白い棒
+mosaic censoring: モザイク
+pixelated: ドット
+blur censor: ぼかし修正
+light censor: 光の修正
+steam censor: 湯気の修正
+heart censor: ハートの修正
+convenient censoring: 物で隠れる修正
+clean lineart: きれいな線
+sharp lines: くっきりした線
+messy lines: 荒れた線
+jagged lines: ガタガタの線
+double lines: 二重の線
+sketch: ラフ・下書き
+artifacts: ノイズ
+blurry: ぼやけ
+lowres: 低解像度
+bad anatomy: 体の崩れ
+bad hands: 手の崩れ
+bad eyes: 目の崩れ
+deformed eyes: ゆがんだ目
+asymmetrical eyes: 左右ちがう目
+cross-eyed: 寄り目
+extra pupils: 瞳が多い
+extra arms: 腕が多い
+extra legs: 脚が多い
+extra fingers: 指が多い
+missing fingers: 指が足りない
+worst quality: 最低品質
+low quality: 低品質
+jpeg artifacts: 圧縮ノイズ
+watermark: 透かし
+signature: サイン
+text: 文字
+nsfw: 成人向け
+sfw: 全年齢
+masterpiece: 傑作
+best quality: 最高品質
+high quality: 高品質
+absurdres: 高解像度
+illustration: イラスト
+anime style: アニメ風
