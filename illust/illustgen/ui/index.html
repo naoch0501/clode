@@ -377,6 +377,14 @@ details.paste select { max-width: 100%; min-width: 0; padding: 5px 8px; border: 
       <div class="outfit-list" id="regenOutfit"></div>
       <div class="regen-row"><label>髪型</label></div>
       <div class="outfit-list" id="regenHair"></div>
+      <div class="regen-row" id="regenStyleRow">
+        <label for="styleStrength2">画風の強さ</label>
+        <button class="btn" type="button" id="ss2Down" aria-label="画風を弱く">−</button>
+        <input type="range" id="styleStrength2" min="0" max="1.5" step="0.05" style="flex:1;min-width:6em">
+        <button class="btn" type="button" id="ss2Up" aria-label="画風を強く">＋</button>
+        <output id="styleOut2" style="min-width:2.6em;text-align:right"></output>
+        <button class="btn reset" type="button" id="ss2Reset">標準</button>
+      </div>
       <div class="regen-row">
         <label for="count2">枚数</label>
         <button class="btn" type="button" id="cnt2Down" aria-label="枚数を減らす">−</button>
@@ -1424,6 +1432,11 @@ function syncRegen() {
   const ol = S.outfitMode === "preset" ? "👗 " + S.outfitPreset : { default: "いつもの服", nude: "全裸", custom: "指定の服" }[S.outfitMode];
   $("#regenNote").textContent = `② の今の設定で描きます(${$("#character").value || "—"}・${ol}・${$("#hairstyle").value ? "💇 " + $("#hairstyle").value : "いつもの髪型"})。`;
   renderRegenOpts();
+  // 画風の強さ(② の「詳細」の画風の強さと同じ値)
+  const ss = +$("#styleStrength").value, d = charDefaults(currentChar()), none = $("#style").value === "none";
+  if (document.activeElement !== $("#styleStrength2")) $("#styleStrength2").value = ss;
+  $("#styleOut2").textContent = none ? "画風なし" : ss.toFixed(2) + (Math.abs(ss - d.styleStrength) > 1e-6 ? "*" : "");
+  for (const id of ["styleStrength2", "ss2Down", "ss2Up"]) $("#" + id).disabled = none;
   const seed = $("#seed").value.trim();
   $("#seedNote").hidden = !seed; $("#seedText").textContent = seed ? `シード ${seed} で固定中(同じ絵になります)` : "";
 }
@@ -1460,6 +1473,11 @@ function initRegen() {
   $("#cnt2Up").onclick = () => setCount((+$("#count").value || 1) + 1);
   for (const b of $$(".regen [data-n]")) b.onclick = () => setCount(b.dataset.n);
   $("#seedClear").onclick = () => { $("#seed").value = ""; changed(); toast("シードを外しました(毎回ちがう絵になります)"); };
+  const setSS = v => { setRange("styleStrength", Math.max(0, Math.min(1.5, Math.round(+v * 20) / 20)).toFixed(2)); changed(); };
+  $("#styleStrength2").addEventListener("input", () => setSS($("#styleStrength2").value));
+  $("#ss2Down").onclick = () => setSS(+$("#styleStrength").value - 0.05);
+  $("#ss2Up").onclick = () => setSS(+$("#styleStrength").value + 0.05);
+  $("#ss2Reset").onclick = () => { $("#style").value = ""; setSS(charDefaults(currentChar()).styleStrength); };
   $("#regen").onclick = () => { setCount($("#count2").value); generate(); };
 }
 async function generate() {
