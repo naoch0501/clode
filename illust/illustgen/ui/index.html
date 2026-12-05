@@ -372,6 +372,10 @@ details.paste select { max-width: 100%; min-width: 0; padding: 5px 8px; border: 
     <div class="actions"><button class="btn" id="stop2" hidden>止める</button></div>
     <div class="regen">
       <div class="runs-note" id="regenNote">② の今の設定で描きます。</div>
+      <div class="regen-row"><label>服装</label></div>
+      <div class="outfit-list" id="regenOutfit"></div>
+      <div class="regen-row"><label>髪型</label></div>
+      <div class="outfit-list" id="regenHair"></div>
       <div class="regen-row">
         <label for="count2">枚数</label>
         <button class="btn" type="button" id="cnt2Down" aria-label="枚数を減らす">−</button>
@@ -381,7 +385,7 @@ details.paste select { max-width: 100%; min-width: 0; padding: 5px 8px; border: 
       <div class="regen-row">
         <button class="btn" type="button" data-n="1">1</button><button class="btn" type="button" data-n="4">4</button>
         <button class="btn" type="button" data-n="8">8</button><button class="btn" type="button" data-n="16">16</button>
-        <button class="btn primary" type="button" id="regen" style="flex:1">この枚数で生成</button>
+        <button class="btn primary" type="button" id="regen" style="flex:1">この設定で生成</button>
       </div>
       <div class="regen-row" id="seedNote" hidden><span class="runs-note" id="seedText"></span><button class="btn" type="button" id="seedClear">シードを外す</button></div>
       <div class="runs-note">フォルダの設定で描きたいときは、下の「② に読み込む」を押してから生成してください。</div>
@@ -1411,9 +1415,34 @@ function showImages(list, container) {
 // --- ③ で枚数を変えて、そのまま生成 ---------------------------------------------
 function syncRegen() {
   if (document.activeElement !== $("#count2")) $("#count2").value = $("#count").value;
-  $("#regenNote").textContent = `② の今の設定で描きます(キャラ: ${$("#character").value || "—"})。`;
+  const ol = S.outfitMode === "preset" ? "👗 " + S.outfitPreset : { default: "いつもの服", nude: "全裸", custom: "指定の服" }[S.outfitMode];
+  $("#regenNote").textContent = `② の今の設定で描きます(${$("#character").value || "—"}・${ol}・${$("#hairstyle").value ? "💇 " + $("#hairstyle").value : "いつもの髪型"})。`;
+  renderRegenOpts();
   const seed = $("#seed").value.trim();
   $("#seedNote").hidden = !seed; $("#seedText").textContent = seed ? `シード ${seed} で固定中(同じ絵になります)` : "";
+}
+// ③ の服装・髪型のボタン(① と同じ状態を使う)
+function renderRegenOpts() {
+  const ch = currentChar(), outfits = (ch && ch.outfits) || {};
+  const ob = $("#regenOutfit"); ob.innerHTML = "";
+  const opts = [["default", "", "いつもの服"], ["nude", "", "全裸"],
+                ...Object.keys(outfits).map(n => ["preset", n, "👗 " + n]),
+                ...(S.outfit.length ? [["custom", "", "指定の服"]] : [])];
+  for (const [mode, name, label] of opts) {
+    const b = document.createElement("button"); b.type = "button"; b.textContent = label;
+    if (name) b.title = outfits[name];
+    b.setAttribute("aria-pressed", String(S.outfitMode === mode && (mode !== "preset" || S.outfitPreset === name)));
+    b.onclick = () => { S.outfitMode = mode; S.outfitPreset = name; if (mode === "preset") S.outfit = []; changed(); };
+    ob.appendChild(b);
+  }
+  const hb = $("#regenHair"); hb.innerHTML = "";
+  const cur = $("#hairstyle").value;
+  for (const name of ["", ...((ch && ch.hairstyles) || [])]) {
+    const b = document.createElement("button"); b.type = "button"; b.textContent = name ? "💇 " + name : "いつもの髪型";
+    b.setAttribute("aria-pressed", String(name === cur));
+    b.onclick = () => { $("#hairstyle").value = name; changed(); };
+    hb.appendChild(b);
+  }
 }
 function setCount(n) {
   n = Math.max(1, Math.min(500, Math.round(+n || 1)));
