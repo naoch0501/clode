@@ -155,14 +155,207 @@ def set_hidden(path: Path, name: str, on: bool) -> list[str]:
     return hidden
 
 
-def tags_payload(presets_path: Path, hidden_path: Path, labels_path: Path) -> dict:
+# --- タグ置き場の自分の変更(illust/my_tags.yaml。tags.yaml は書き換えない) --------------------
+def load_my_tags(path: Path | None) -> dict:
+    data = {}
+    if path:
+        try:
+            data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+        except (OSError, yaml.YAMLError):
+            data = {}
+    if not isinstance(data, dict):
+        data = {}
+    def lst(v):
+        return v if isinstance(v, list) else []
+    def dct(v):
+        return v if isinstance(v, dict) else {}
+    return {"categories": [c for c in lst(data.get("categories")) if isinstance(c, dict) and c.get("id") and c.get("ja")],
+            "add": {str(k): [t for t in lst(v) if isinstance(t, dict) and t.get("tag")] for k, v in dct(data.get("add")).items()},
+            "edit": {str(k): v for k, v in dct(data.get("edit")).items() if isinstance(v, dict) and v.get("tag")},
+            "cat_names": {str(k): str(v) for k, v in dct(data.get("cat_names")).items() if v},
+            "hidden": [str(x) for x in lst(data.get("hidden"))],
+            "hidden_categories": [str(x) for x in lst(data.get("hidden_categories"))]}
+
+
+def save_my_tags(path: Path, data: dict) -> None:
+    out = {k: v for k, v in data.items() if v}
+    out["add"] = {k: v for k, v in data.get("add", {}).items() if v}
+    if not out["add"]:
+        out.pop("add")
+    path.write_text(yaml.safe_dump(out, allow_unicode=True, sort_keys=False), encoding="utf-8")
+
+
+def merged_categories(tags: dict, mine: dict) -> dict:
+    """組み込みのカテゴリに自分の変更を当てる。各タグに key(元のタグ)・src・edited を付ける。"""
+    cats, hidden_tags, hidden_cats = [], [], []
+    for c in tags.get("categories", []) or []:
+        cid = c["id"]
+        ja = mine["cat_names"].get(cid, c["ja"])
+        if cid in mine["hidden_categories"]:
+            hidden_cats.append({"id": cid, "ja": ja})
+            continue
+        items = []
+        for t in c.get("tags", []) or []:
+            key = f"{cid}/{t['tag']}"
+            if key in mine["hidden"]:
+                hidden_tags.append({"cat": cid, "cat_ja": ja, "key": t["tag"], "ja": t["ja"], "tag": t["tag"]})
+            elif key in mine["edit"]:
+                items.append({**mine["edit"][key], "key": t["tag"], "src": "builtin", "edited": True})
+            else:
+                items.append({**t, "key": t["tag"], "src": "builtin"})
+        items += [{**t, "key": t["tag"], "src": "mine"} for t in mine["add"].get(cid, [])]
+        cats.append({**{k: v for k, v in c.items() if k != "tags"}, "ja": ja, "renamed": cid in mine["cat_names"],
+                     "src": "builtin", "tags": items})
+    for c in mine["categories"]:
+        cats.append({"id": c["id"], "ja": c["ja"], "zone": c.get("zone") or "", "src": "mine",
+                     "tags": [{**t, "key": t["tag"], "src": "mine"} for t in mine["add"].get(c["id"], [])]})
+    return {"categories": cats, "hidden_tags": hidden_tags, "hidden_categories": hidden_cats}
+
+
+def _tag_item(t: dict, zone: str) -> dict:
+    raw = re.sub(r"\s+", " ", str(t.get("tag") or "")).strip()
+    m = re.search(r":\s*([0-9.]+)\s*\)?\s*$", raw)
+    w = t.get("w")
+    if w in (None, "") and m:
+        w = m.group(1)
+    tag = _plain(raw)
+    if not tag or len(tag) > 100:
+        raise UIError("タグを 1〜100 文字で入れてください。")
+    if "," in tag:
+        raise UIError(f"「{tag}」: 1つの欄には1つのタグだけにしてください(まとめて足すときは「まとめて貼り付け」へ)。")
+    try:
+        w = round(float(w if w not in (None, "") else 1), 2)
+    except (TypeError, ValueError):
+        raise UIError("強さは数字で入れてください(例: 1.2)。")
+    if not 0.1 <= w <= 2.0:
+        raise UIError("強さは 0.1〜2.0 にしてください。")
+    ja = re.sub(r"\s+", " ", str(t.get("ja") or "")).strip() or tag
+    if len(ja) > 40:
+        raise UIError("日本語の名前は 40 文字までにしてください。")
+    if zone != "negative":
+        safety.check_prompt(tag, "タグ")
+    item = {"ja": ja, "tag": tag}
+    if abs(w - 1) > 1e-6:
+        item["w"] = w
+    return item
+
+
+def mytags_op(path: Path, state: dict) -> dict:
+    """タグ置き場の変更を1つ当てる。返事は {added, skipped}。"""
+    tags = load_tags()
+    mine = load_my_tags(path)
+    merged = merged_categories(tags, mine)["categories"]
+    builtin = {c["id"]: c for c in tags.get("categories", []) or []}
+    op = str(state.get("op") or "")
+    cid = str(state.get("cat") or "")
+    out = {"added": 0, "skipped": 0}
+
+    def find_cat(visible=True):
+        c = next((c for c in merged if c["id"] == cid), None)
+        if visible and not c:
+            raise UIError("カテゴリが見つかりません。")
+        return c
+
+    def check_name(ja, skip=None):
+        ja = re.sub(r"\s+", " ", str(ja or "")).strip()
+        if not ja or len(ja) > 20:
+            raise UIError("カテゴリの名前を 1〜20 文字で入れてください。")
+        if any(c["ja"] == ja and c["id"] != skip for c in merged):
+            raise UIError(f"「{ja}」というカテゴリがもうあります。")
+        return ja
+
+    if op == "add":
+        cat = find_cat()
+        have = {t["tag"].lower() for t in cat["tags"]}
+        new = []
+        for t in state.get("tags") or []:
+            item = _tag_item(t if isinstance(t, dict) else {"tag": t}, cat.get("zone") or "")
+            if item["tag"].lower() in have:
+                out["skipped"] += 1
+                continue
+            have.add(item["tag"].lower())
+            new.append(item)
+        if not new:
+            raise UIError("足すタグがありません(同じタグがもうあるか、空です)。")
+        mine["add"].setdefault(cid, []).extend(new)
+        out["added"] = len(new)
+    elif op == "edit":
+        cat = find_cat()
+        key = str(state.get("key") or "")
+        row = next((t for t in cat["tags"] if t["key"] == key), None)
+        if not row:
+            raise UIError("タグが見つかりません。")
+        item = _tag_item(state, cat.get("zone") or "")
+        if any(t["tag"].lower() == item["tag"].lower() and t["key"] != key for t in cat["tags"]):
+            raise UIError(f"「{item['tag']}」はこのカテゴリにもうあります。")
+        if row["src"] == "mine":
+            lst = mine["add"][cid]
+            lst[next(i for i, t in enumerate(lst) if t["tag"] == key)] = item
+        else:
+            orig = next(t for t in builtin[cid]["tags"] if t["tag"] == key)
+            same = item == {k: v for k, v in orig.items() if k in ("ja", "tag", "w") and not (k == "w" and v == 1)}
+            if same:
+                mine["edit"].pop(f"{cid}/{key}", None)
+            else:
+                mine["edit"][f"{cid}/{key}"] = item
+    elif op == "delete":
+        cat = find_cat()
+        key = str(state.get("key") or "")
+        row = next((t for t in cat["tags"] if t["key"] == key), None)
+        if not row:
+            raise UIError("タグが見つかりません。")
+        if row["src"] == "mine":
+            mine["add"][cid] = [t for t in mine["add"][cid] if t["tag"] != key]
+        elif row.get("edited"):
+            mine["edit"].pop(f"{cid}/{key}")          # 直した組み込みのタグは、元に戻る
+        else:
+            mine["hidden"].append(f"{cid}/{key}")
+    elif op == "restore":
+        key = f"{cid}/{state.get('key') or ''}"
+        mine["hidden"] = [x for x in mine["hidden"] if x != key]
+    elif op == "cat_add":
+        ja = check_name(state.get("ja"))
+        ids = {c["id"] for c in mine["categories"]} | set(builtin)
+        n = 1
+        while f"my{n}" in ids:
+            n += 1
+        mine["categories"].append({"id": f"my{n}", "ja": ja, "zone": "negative" if state.get("zone") == "negative" else ""})
+        out["id"] = f"my{n}"
+    elif op == "cat_rename":
+        find_cat()
+        ja = check_name(state.get("ja"), skip=cid)
+        if cid in builtin:
+            if ja == builtin[cid]["ja"]:
+                mine["cat_names"].pop(cid, None)
+            else:
+                mine["cat_names"][cid] = ja
+        else:
+            next(c for c in mine["categories"] if c["id"] == cid)["ja"] = ja
+    elif op == "cat_delete":
+        find_cat()
+        if cid in builtin:
+            mine["hidden_categories"].append(cid)
+        else:
+            mine["categories"] = [c for c in mine["categories"] if c["id"] != cid]
+            mine["add"].pop(cid, None)
+    elif op == "cat_restore":
+        mine["hidden_categories"] = [x for x in mine["hidden_categories"] if x != cid]
+    else:
+        raise UIError("わからない操作です。")
+    save_my_tags(path, mine)
+    return out
+
+
+def tags_payload(presets_path: Path, hidden_path: Path, labels_path: Path,
+                 my_tags_path: Path | None = None) -> dict:
     """タグの辞書とセット。組み込みのセットは、隠したものと、同じ名前の自分のセットがあるものを除く。"""
     tags = load_tags()
     mine = load_my_presets(presets_path)
     hidden = load_hidden(hidden_path)
     names = {p["ja"] for p in mine}
     builtin = tags.get("presets", []) or []
-    return {**tags,
+    return {**tags, **merged_categories(tags, load_my_tags(my_tags_path)),
+            "builtin_categories": [{"id": c["id"], "ja": c["ja"]} for c in tags.get("categories", []) or []],
             "presets": [p for p in builtin if p["ja"] not in hidden and p["ja"] not in names],
             "builtin_presets": [{**p, "hidden": p["ja"] in hidden, "edited": p["ja"] in names} for p in builtin],
             "hidden_presets": hidden, "my_presets": mine, "my_labels": load_my_labels(labels_path)}
@@ -778,9 +971,13 @@ class App:
         self.samples_path = root / "ui_samples.yaml"
         self.labels_path = root / "my_labels.yaml"
         self.hidden_path = root / "hidden_presets.yaml"
+        self.mytags_path = root / "my_tags.yaml"
         self._info_cache: dict[str, tuple[float, dict]] = {}
         self.jobs: dict[str, Job] = {}
         self.lock = threading.Lock()
+
+    def tags(self) -> dict:
+        return tags_payload(self.presets_path, self.hidden_path, self.labels_path, self.mytags_path)
 
     def latest(self) -> Job | None:
         return max(self.jobs.values(), key=lambda j: j.started, default=None)
@@ -961,7 +1158,7 @@ def make_handler(app: App, allowed_hosts: set[str] | None):
                 return self._json(app.gallery(q.get("char", [""])[0], q.get("outfit", ["default"])[0] or "default",
                                               q.get("hair", [""])[0]))
             if path == "/api/tags":
-                return self._json(tags_payload(app.presets_path, app.hidden_path, app.labels_path))
+                return self._json(app.tags())
             if path == "/api/character/template":
                 cid = parse_qs(url.query).get("char", ["newchar"])[0]
                 return self._json({"text": template_yaml(cid if NEW_ID.match(cid or "") else "newchar")})
@@ -1060,6 +1257,15 @@ def make_handler(app: App, allowed_hosts: set[str] | None):
                 except UIError as e:
                     return self._error(str(e))
                 return self._json({"my_labels": labels})
+            if path == "/api/mytags":
+                try:
+                    with app.lock:
+                        out = mytags_op(app.mytags_path, state)
+                except UIError as e:
+                    return self._error(str(e))
+                except safety.SafetyError as e:
+                    return self._error(f"[安全チェック] {e}")
+                return self._json({**app.tags(), **out})
             if path == "/api/samples":
                 try:
                     samples = app.set_sample(state.get("image"), bool(state.get("on")))
@@ -1093,7 +1299,7 @@ def make_handler(app: App, allowed_hosts: set[str] | None):
                     return self._error(str(e))
                 except safety.SafetyError as e:
                     return self._error(f"[安全チェック] {e}")
-                return self._json(tags_payload(app.presets_path, app.hidden_path, app.labels_path))
+                return self._json(app.tags())
             m = re.fullmatch(r"/api/job/([0-9a-f]+)/stop", path)
             if m:
                 job = app.jobs.get(m.group(1))

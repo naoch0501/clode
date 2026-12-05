@@ -789,6 +789,86 @@ def test_manage_presets(tmp_path):
         httpd.shutdown()
 
 
+def test_manage_tags(tmp_path):
+    """タグ置き場の管理: 足す(まとめて)・直す・消す・戻す、カテゴリの追加・改名・削除・戻す。tags.yaml は変えない。"""
+    import urllib.request
+    import urllib.error
+    from illustgen import ui
+    before = (ui.UI_DIR / "tags.yaml").read_text(encoding="utf-8")
+    root = ui_root(tmp_path)
+    app = ui.App(root=root, out_dir=tmp_path / "out")
+    httpd = ui.ThreadingHTTPServer(("127.0.0.1", 0), ui.make_handler(app, {"127.0.0.1"}))
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    base = f"http://127.0.0.1:{httpd.server_port}"
+
+    def post(body):
+        req = urllib.request.Request(base + "/api/mytags", data=json.dumps(body).encode(), headers={"Content-Type": "application/json"})
+        return json.loads(urllib.request.urlopen(req).read())
+
+    def bad(body, code=400):
+        with pytest.raises(urllib.error.HTTPError) as e:
+            post(body)
+        assert e.value.code == code
+
+    cat = lambda j, cid: next((c for c in j["categories"] if c["id"] == cid), None)
+    first = ui.load_tags()["categories"][0]
+    cid, orig = first["id"], first["tags"][0]
+    try:
+        # 1つ足す・まとめて足す(同じタグは飛ばす、強さはそのまま)
+        j = post({"op": "add", "cat": "camera", "tags": [{"ja": "鏡に映る", "tag": "mirror reflection", "w": 1.2}]})
+        assert cat(j, "camera")["tags"][-1] == {"ja": "鏡に映る", "tag": "mirror reflection", "w": 1.2, "key": "mirror reflection", "src": "mine"}
+        j = post({"op": "add", "cat": "camera", "tags": ["mirror", "(Hand Over Eyes:1.3)", "mirror reflection", "pov"]})
+        assert (j["added"], j["skipped"]) == (2, 2)
+        assert cat(j, "camera")["tags"][-1] == {"ja": "hand over eyes", "tag": "hand over eyes", "w": 1.3, "key": "hand over eyes", "src": "mine"}
+        bad({"op": "add", "cat": "camera", "tags": ["pov"]})                     # もうある
+        bad({"op": "add", "cat": "camera", "tags": [{"tag": "smile", "w": 5}]})  # 強さ
+        bad({"op": "add", "cat": "camera", "tags": ["loli"]})                     # 安全チェック
+        bad({"op": "add", "cat": "camera", "tags": ["selfie"]})
+        bad({"op": "add", "cat": "nope", "tags": ["smile"]})
+        # 自分のタグを直す・消す
+        j = post({"op": "edit", "cat": "camera", "key": "mirror", "ja": "鏡", "tag": "mirror", "w": 1.1})
+        assert next(t for t in cat(j, "camera")["tags"] if t["key"] == "mirror")["w"] == 1.1
+        bad({"op": "edit", "cat": "camera", "key": "mirror", "ja": "x", "tag": "pov"})
+        j = post({"op": "delete", "cat": "camera", "key": "mirror"})
+        assert "mirror" not in [t["tag"] for t in cat(j, "camera")["tags"]]
+        # 組み込みのタグを直す → 消すと元に戻る → もう一度消すと隠れる → 戻す
+        j = post({"op": "edit", "cat": cid, "key": orig["tag"], "ja": "直した", "tag": orig["tag"], "w": 1.5})
+        t0 = cat(j, cid)["tags"][0]
+        assert (t0["ja"], t0["w"], t0["edited"]) == ("直した", 1.5, True)
+        j = post({"op": "delete", "cat": cid, "key": orig["tag"]})
+        assert cat(j, cid)["tags"][0]["ja"] == orig["ja"] and not cat(j, cid)["tags"][0].get("edited")
+        j = post({"op": "delete", "cat": cid, "key": orig["tag"]})
+        assert orig["tag"] not in [t["tag"] for t in cat(j, cid)["tags"]]
+        assert j["hidden_tags"][0]["key"] == orig["tag"]
+        j = post({"op": "restore", "cat": cid, "key": orig["tag"]})
+        assert cat(j, cid)["tags"][0]["tag"] == orig["tag"] and j["hidden_tags"] == []
+        # カテゴリ: 足す・名前を変える・消す。組み込みは隠れて戻せる
+        j = post({"op": "cat_add", "ja": "鏡まわり"})
+        assert j["id"] == "my1" and j["categories"][-1]["ja"] == "鏡まわり"
+        bad({"op": "cat_add", "ja": "鏡まわり"})
+        post({"op": "add", "cat": "my1", "tags": ["mirror reflection"]})
+        j = post({"op": "cat_rename", "cat": "my1", "ja": "鏡"})
+        assert cat(j, "my1")["ja"] == "鏡" and cat(j, "my1")["tags"][0]["tag"] == "mirror reflection"
+        j = post({"op": "cat_add", "ja": "消すもの", "zone": "negative"})
+        assert cat(j, "my2")["zone"] == "negative"
+        post({"op": "add", "cat": "my2", "tags": ["loli"]})                      # ネガティブ用は安全チェックしない
+        j = post({"op": "cat_delete", "cat": "my2"})
+        assert not cat(j, "my2") and "my2" not in ui.load_my_tags(app.mytags_path)["add"]
+        j = post({"op": "cat_rename", "cat": cid, "ja": "ぽーず"})
+        assert cat(j, cid)["ja"] == "ぽーず" and cat(j, cid)["renamed"]
+        j = post({"op": "cat_delete", "cat": cid})
+        assert not cat(j, cid) and j["hidden_categories"] == [{"id": cid, "ja": "ぽーず"}]
+        j = post({"op": "cat_restore", "cat": cid})
+        assert cat(j, cid) and j["hidden_categories"] == []
+        # /api/tags にも同じものが出る
+        j = json.loads(urllib.request.urlopen(base + "/api/tags").read())
+        assert "hand over eyes" in [t["tag"] for t in cat(j, "camera")["tags"]]
+        assert len(j["builtin_categories"]) == len(ui.load_tags()["categories"])
+    finally:
+        httpd.shutdown()
+    assert (ui.UI_DIR / "tags.yaml").read_text(encoding="utf-8") == before
+
+
 def test_rename_my_preset(tmp_path):
     from illustgen import ui
     path = tmp_path / "my_presets.yaml"

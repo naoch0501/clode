@@ -191,6 +191,12 @@ details.paste select { max-width: 100%; min-width: 0; padding: 5px 8px; border: 
 #setDlg .box > * { flex-shrink: 0; }
 #setDlg textarea { flex: none; }
 #setDlg #setCmd { min-height: 12vh; }
+.tgadd { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr) 64px; gap: 6px; margin: 8px 0; }
+.tgadd input, #tgDlg input, #tgSearch { min-width: 0; padding: 7px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); font-size: 14px; }
+.tgadd button { grid-column: 1 / -1; }
+#tgList .it { flex-wrap: wrap; }
+#tgList .it .nm { flex-basis: 60%; }
+.tgcat { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin: 4px 0 8px; font-size: 13px; color: var(--sub); }
 .editor select { padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); max-width: 100%; }
 .ghost { position: fixed; pointer-events: none; z-index: 30; opacity: .9; transform: translate(-50%, -60%); box-shadow: 0 6px 20px rgba(0,0,0,.25); }
 .toast { position: fixed; left: 50%; bottom: calc(130px + env(safe-area-inset-bottom)); transform: translateX(-50%); background: var(--ink); color: var(--panel); padding: 8px 14px; border-radius: 8px; font-size: 13px; opacity: 0; transition: opacity .2s; pointer-events: none; z-index: 40; }
@@ -291,7 +297,7 @@ details.paste select { max-width: 100%; min-width: 0; padding: 5px 8px; border: 
     </div>
   </section>
   <section class="panel" id="palettePanel">
-    <h2>タグ置き場(タップで追加、ドラッグで欄に入れる)</h2>
+    <h2>タグ置き場(タップで追加、ドラッグで欄に入れる) <button class="btn" data-go="tags" style="font-size:12px;padding:2px 8px;margin-left:6px">⚙ 管理</button></h2>
     <input id="search" type="search" placeholder="さがす(日本語・英語どちらでも)">
     <div class="tabs" id="tabs" role="tablist"></div>
     <div class="palette" id="palette"></div>
@@ -368,11 +374,46 @@ details.paste select { max-width: 100%; min-width: 0; padding: 5px 8px; border: 
   </section>
 </div>
 
+<!-- タグ置き場の管理 ------------------------------------------------------- -->
+<div class="view" id="v-tags">
+  <section class="panel">
+    <div class="actions" style="margin-top:0">
+      <button class="btn" data-go="scene">← ② に戻る</button>
+      <button class="btn" id="tgCatNew">＋ カテゴリ</button>
+    </div>
+    <div class="runs-note">組み込みのタグも直す・消すができます。元の tags.yaml は変わらないので、「元に戻す」「戻す」でいつでも戻せます。</div>
+    <div class="tabs" id="tgTabs" role="tablist" style="margin-top:10px"></div>
+    <div class="tgcat" id="tgCatBar"></div>
+    <div class="tgadd" id="tgAddBox">
+      <input type="text" id="tgJa" maxlength="40" placeholder="日本語の名前">
+      <input type="text" id="tgTag" placeholder="タグ(英語)">
+      <input type="number" id="tgW" step="0.1" min="0.1" max="2" placeholder="強さ" title="強さ(空なら 1)">
+      <button class="btn primary" id="tgAdd">＋ このカテゴリに足す</button>
+    </div>
+    <details class="paste" id="tgBulkBox">
+      <summary>まとめて貼り付け</summary>
+      <textarea id="tgBulk" placeholder="mirror, reflection, (hand over eyes:1.2)&#10;改行区切りでもよい"></textarea>
+      <div class="prow"><button class="btn" id="tgBulkAdd">まとめて足す</button><span class="runs-note">日本語の名前は辞書にあればそれ、なければタグのまま。あとで「直す」で変えられます。</span></div>
+    </details>
+    <div class="err" id="tgErr"></div>
+    <input id="tgSearch" type="search" placeholder="このカテゴリからさがす" style="width:100%">
+    <div class="mylist" id="tgList"></div>
+    <details class="more" id="tgHiddenBox">
+      <summary>消したタグ・カテゴリ(<span id="tgHiddenCount">0</span>)</summary>
+      <div class="mylist" id="tgHiddenList"></div>
+    </details>
+  </section>
+</div>
+
 <!-- ⚙ 管理 ---------------------------------------------------------------- -->
 <div class="view" id="v-admin">
   <section class="panel">
     <h2>セット</h2>
     <div class="actions" style="margin-top:0"><button class="btn" data-go="sets">⚙ セットを管理(直す・消す・新しく作る)</button></div>
+  </section>
+  <section class="panel">
+    <h2>タグ置き場</h2>
+    <div class="actions" style="margin-top:0"><button class="btn" data-go="tags">⚙ タグ置き場を管理(足す・直す・消す)</button></div>
   </section>
   <section class="panel">
     <h2>比べる(エポック・LoRA の強さ)</h2>
@@ -488,6 +529,22 @@ details.paste select { max-width: 100%; min-width: 0; padding: 5px 8px; border: 
       <button class="btn primary" id="setSave">保存</button>
       <button class="btn" id="setRevert" hidden>元に戻す</button>
       <span style="flex:1"></span><button class="btn" id="setClose">閉じる</button>
+    </div>
+  </div>
+</div>
+<div class="editor" id="tgDlg">
+  <div class="box" style="width:min(480px,100%);overflow:auto">
+    <h3>タグを直す</h3>
+    <label class="hint" for="tgDJa">日本語(画面に出る名前)</label>
+    <input type="text" id="tgDJa" maxlength="40">
+    <label class="hint" for="tgDTag">タグ(英語。実際にプロンプトに入る)</label>
+    <input type="text" id="tgDTag">
+    <label class="hint" for="tgDW">強さ(置いたときの初めの強さ。1 がふつう)</label>
+    <input type="number" id="tgDW" step="0.1" min="0.1" max="2">
+    <div class="err" id="tgDErr"></div>
+    <div class="row">
+      <button class="btn primary" id="tgDSave">保存</button>
+      <span style="flex:1"></span><button class="btn" id="tgDClose">閉じる</button>
     </div>
   </div>
 </div>
@@ -846,6 +903,7 @@ async function saveLabel(ja) {
     const j = await api("/api/labels", { tag: $("#lblDlg").dataset.tag, ja });
     MY = new Map(Object.entries(j.my_labels || {}));
     $("#lblDlg").classList.remove("open"); renderTabs(); renderPalette(); renderZones();
+    if ($("#v-tags").classList.contains("active")) renderTagAdmin();
     toast(ja ? `「${ja}」と名前を付けました` : "名前を消しました");
   } catch (e) { $("#lblErr").textContent = e.message; }
 }
@@ -974,17 +1032,18 @@ async function saveSetEdit() {
 }
 
 // --- 画面(タブ)の切り替え -------------------------------------------------------
-const VIEWS = { char: "① キャラを選ぶ", scene: "② シーンを決める", result: "③ 結果", admin: "管理", sets: "セットの管理" };
+const VIEWS = { char: "① キャラを選ぶ", scene: "② シーンを決める", result: "③ 結果", admin: "管理", sets: "セットの管理", tags: "タグ置き場の管理" };
 function showView(name) {
   if (!VIEWS[name]) name = "char";
   for (const v of $$(".view")) v.classList.toggle("active", v.id === "v-" + name);
-  for (const b of $$(".tabbar button")) b.setAttribute("aria-current", b.dataset.go === (name === "sets" ? "scene" : name) ? "page" : "false");
+  for (const b of $$(".tabbar button")) b.setAttribute("aria-current", b.dataset.go === (name === "sets" || name === "tags" ? "scene" : name) ? "page" : "false");
   $("#hTitle").textContent = VIEWS[name];
   store.set("illustgen-ui:view", name);
   window.scrollTo(0, 0);
   if (name === "result") { loadRecent(); renderMyList(); }
   if (name === "admin") loadTrain();
   if (name === "sets") renderSetList();
+  if (name === "tags") renderTagAdmin();
 }
 const outPath = rel => "/out/" + rel.split("/").map(encodeURIComponent).join("/");
 function renderHeader() {
@@ -1518,12 +1577,136 @@ function openLightbox(rel, seed) {
   lb.classList.add("open");
 }
 
+// --- タグ置き場の管理 ---------------------------------------------------------
+function buildDict() {
+  JA.clear(); JA_NEG.clear();
+  for (const cat of TAGS.categories) for (const t of cat.tags) (cat.zone === "negative" ? JA_NEG : JA).set(t.tag.toLowerCase(), t.ja);
+}
+let tgTab = null;
+function applyMyTags(j) {
+  for (const k of ["categories", "hidden_tags", "hidden_categories", "builtin_categories"]) if (j[k]) TAGS[k] = j[k];
+  buildDict(); renderTabs(); renderPalette(); renderZones(); renderTagAdmin();
+}
+async function tagOp(body, msg) {
+  $("#tgErr").textContent = "";
+  try {
+    const j = await api("/api/mytags", body); applyMyTags(j);
+    if (msg) toast(typeof msg === "function" ? msg(j) : msg);
+    return j;
+  } catch (e) { $("#tgErr").textContent = e.message; toast(e.message); return null; }
+}
+function renderTagAdmin() {
+  const cats = allCats();
+  if (!cats.some(c => c.id === tgTab)) tgTab = (TAGS.categories[0] || {}).id;
+  const tabs = $("#tgTabs"); tabs.innerHTML = "";
+  for (const c of cats) {
+    const b = document.createElement("button"); b.className = "tab"; b.setAttribute("role", "tab");
+    b.textContent = c.ja + (c.zone === "negative" ? "(ネガ)" : ""); b.setAttribute("aria-selected", String(c.id === tgTab));
+    b.onclick = () => { tgTab = c.id; $("#tgSearch").value = ""; renderTagAdmin(); };
+    tabs.appendChild(b);
+  }
+  const cat = cats.find(c => c.id === tgTab); const mine = tgTab === "mine";
+  const bar = $("#tgCatBar"); bar.innerHTML = "";
+  if (cat) {
+    const info = document.createElement("span");
+    info.textContent = mine ? "タグに付けた自分の日本語の名前です。② の欄のタグを押して付けることもできます。"
+      : `${cat.src === "mine" ? "★ 自分のカテゴリ" : "組み込みのカテゴリ"}・${cat.tags.length} 個${cat.zone === "negative" ? "・ネガティブ欄用" : ""}`;
+    bar.appendChild(info);
+    if (!mine) {
+      const rn = document.createElement("button"); rn.className = "btn"; rn.textContent = "名前を変える";
+      rn.onclick = () => { const ja = prompt("カテゴリの名前", cat.ja); if (ja && ja.trim() !== cat.ja) tagOp({ op: "cat_rename", cat: cat.id, ja: ja.trim() }, "名前を変えました"); };
+      const del = document.createElement("button"); del.className = "btn"; del.textContent = "カテゴリを消す";
+      del.onclick = () => {
+        const msg = cat.src === "mine" ? `カテゴリ「${cat.ja}」を、中のタグごと消しますか？` : `組み込みのカテゴリ「${cat.ja}」を消しますか？(下の「消したタグ・カテゴリ」から戻せます)`;
+        if (confirm(msg)) tagOp({ op: "cat_delete", cat: cat.id }, "消しました");
+      };
+      bar.append(rn, del);
+    }
+  }
+  $("#tgW").hidden = mine; $("#tgBulkBox").hidden = mine;
+  $("#tgAddBox").style.gridTemplateColumns = mine ? "minmax(0,1fr) minmax(0,1fr)" : "";
+  $("#tgAdd").textContent = mine ? "＋ 名前を付ける" : "＋ このカテゴリに足す";
+  const q = $("#tgSearch").value.trim().toLowerCase();
+  const box = $("#tgList"); box.innerHTML = "";
+  for (const t of (cat ? cat.tags : [])) {
+    if (q && !(t.ja.toLowerCase().includes(q) || t.tag.toLowerCase().includes(q))) continue;
+    const it = document.createElement("div"); it.className = "it";
+    it.innerHTML = `<div class="nm"><b></b><small></small></div><button class="btn" data-a="edit">直す</button><button class="btn" data-a="del"></button>`;
+    it.querySelector("b").textContent = t.ja;
+    const kind = mine ? "自分の辞書" : t.src === "mine" ? "★ 自分" : t.edited ? "組み込み(直した)" : "組み込み";
+    it.querySelector("small").textContent = `${t.tag}${t.w && Math.abs(t.w - 1) > 1e-6 ? " ×" + t.w : ""}・${kind}`;
+    it.querySelector("[data-a=del]").textContent = t.edited ? "元に戻す" : "消す";
+    it.querySelector("[data-a=edit]").onclick = () => mine ? openLabel(t.tag) : openTagEdit(cat, t);
+    it.querySelector("[data-a=del]").onclick = async () => {
+      if (mine) { if (confirm(`「${t.ja}」(${t.tag})の名前を消しますか？`)) { $("#lblDlg").dataset.tag = t.tag; saveLabel(""); } return; }
+      const msg = t.edited ? `「${t.ja}」を直す前に戻しますか？` : t.src === "mine" ? `「${t.ja}」を消しますか？` : `組み込みのタグ「${t.ja}」を消しますか？(下から戻せます)`;
+      if (confirm(msg)) tagOp({ op: "delete", cat: cat.id, key: t.key }, t.edited ? "元に戻しました" : "消しました");
+    };
+    box.appendChild(it);
+  }
+  if (!box.children.length) box.innerHTML = `<span class="empty-note">${q ? "見つかりません。" : "タグがありません。上から足せます。"}</span>`;
+  const ht = TAGS.hidden_tags || [], hc = TAGS.hidden_categories || [];
+  $("#tgHiddenCount").textContent = ht.length + hc.length; $("#tgHiddenBox").hidden = !(ht.length + hc.length);
+  const hb = $("#tgHiddenList"); hb.innerHTML = "";
+  for (const [label, sub, body] of [...hc.map(c => [c.ja, "カテゴリ", { op: "cat_restore", cat: c.id }]),
+                                    ...ht.map(t => [t.ja, `${t.cat_ja}・${t.tag}`, { op: "restore", cat: t.cat, key: t.key }])]) {
+    const it = document.createElement("div"); it.className = "it";
+    it.innerHTML = `<div class="nm"><b></b><small></small></div><button class="btn">戻す</button>`;
+    it.querySelector("b").textContent = label; it.querySelector("small").textContent = sub;
+    it.querySelector("button").onclick = () => tagOp(body, "戻しました");
+    hb.appendChild(it);
+  }
+}
+let tgEdit = null;
+function openTagEdit(cat, t) {
+  tgEdit = { cat: cat.id, key: t.key };
+  $("#tgDJa").value = t.ja; $("#tgDTag").value = t.tag; $("#tgDW").value = t.w || 1; $("#tgDErr").textContent = "";
+  $("#tgDlg").classList.add("open");
+}
+async function saveTagEdit() {
+  try {
+    applyMyTags(await api("/api/mytags", { op: "edit", ...tgEdit, ja: $("#tgDJa").value, tag: $("#tgDTag").value, w: $("#tgDW").value }));
+    $("#tgDlg").classList.remove("open"); toast("直しました");
+  } catch (e) { $("#tgDErr").textContent = e.message; }
+}
+async function addOneTag() {
+  const ja = $("#tgJa").value.trim(), tag = $("#tgTag").value.trim();
+  if (!tag) { $("#tgErr").textContent = "タグ(英語)を入れてください。"; return; }
+  if (tgTab === "mine") {
+    if (!ja) { $("#tgErr").textContent = "日本語の名前を入れてください。"; return; }
+    $("#lblDlg").dataset.tag = tag; await saveLabel(ja); $("#tgJa").value = $("#tgTag").value = ""; return;
+  }
+  const j = await tagOp({ op: "add", cat: tgTab, tags: [{ ja, tag, w: $("#tgW").value }] }, `「${ja || tag}」を足しました`);
+  if (j) { $("#tgJa").value = $("#tgTag").value = $("#tgW").value = ""; }
+}
+async function addBulkTags() {
+  const tags = parseTags(cleanTags($("#tgBulk").value)).map(c => {
+    const ja = MY.get(c.tag.toLowerCase()) || JA.get(c.tag.toLowerCase()) || JA_NEG.get(c.tag.toLowerCase()) || c.tag;
+    return { ja, tag: c.tag, w: c.w };
+  });
+  if (!tags.length) { $("#tgErr").textContent = "タグを貼り付けてください。"; return; }
+  const j = await tagOp({ op: "add", cat: tgTab, tags }, j => `${j.added} 個足しました${j.skipped ? `(${j.skipped} 個はもうありました)` : ""}`);
+  if (j) $("#tgBulk").value = "";
+}
+function initTagAdmin() {
+  $("#tgAdd").onclick = addOneTag; $("#tgBulkAdd").onclick = addBulkTags;
+  $("#tgSearch").oninput = renderTagAdmin;
+  $("#tgDSave").onclick = saveTagEdit; $("#tgDClose").onclick = () => $("#tgDlg").classList.remove("open");
+  $("#tgCatNew").onclick = async () => {
+    const ja = prompt("新しいカテゴリの名前(例: 鏡まわり)"); if (!ja || !ja.trim()) return;
+    const neg = confirm("ネガティブ欄用のカテゴリにしますか？(ふつうは「キャンセル」)");
+    const j = await tagOp({ op: "cat_add", ja: ja.trim(), zone: neg ? "negative" : "" }, "カテゴリを作りました");
+    if (j) { tgTab = j.id; renderTagAdmin(); }
+  };
+}
+
 // --- 起動 ---------------------------------------------------------------
 async function init() {
   try { [META, TAGS] = await Promise.all([api("/api/meta"), api("/api/tags")]); }
   catch (e) { $("#err").textContent = "読み込めませんでした: " + e.message; return; }
-  for (const cat of TAGS.categories) for (const t of cat.tags) (cat.zone === "negative" ? JA_NEG : JA).set(t.tag.toLowerCase(), t.ja);
+  buildDict();
   MY = new Map(Object.entries(TAGS.my_labels || {}));
+  initTagAdmin();
   $("#setNew").onclick = () => openSetEdit(null, false);
   $("#setSave").onclick = saveSetEdit; $("#setCmdApply").onclick = setFromCommand;
   $("#setClose").onclick = () => $("#setDlg").classList.remove("open");
