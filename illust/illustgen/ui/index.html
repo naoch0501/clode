@@ -203,6 +203,12 @@ details.paste select { max-width: 100%; min-width: 0; padding: 5px 8px; border: 
 #bodyBw .bl { padding-left: 1em; }
 .brow[hidden] { display: none; }
 .brow .bt { font: 11px/1.4 ui-monospace, Menlo, Consolas, monospace; color: var(--sub); word-break: break-word; }
+.regen { border-top: 1px dashed var(--line); margin-top: 10px; padding-top: 8px; }
+.regen-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 6px; }
+.regen-row label { font-size: 13px; color: var(--sub); }
+.regen-row[hidden] { display: none; }
+#count2 { width: 5em; padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); font-size: 15px; text-align: center; }
+.regen-row .btn { min-width: 2.6em; }
 .tgadd { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr) 64px; gap: 6px; margin: 8px 0; }
 .tgadd input, #tgDlg input, #tgSearch { min-width: 0; padding: 7px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); font-size: 14px; }
 .tgadd button { grid-column: 1 / -1; }
@@ -364,6 +370,22 @@ details.paste select { max-width: 100%; min-width: 0; padding: 5px 8px; border: 
     <h2>今の生成</h2>
     <div class="status" id="status">まだ生成していません。</div>
     <div class="actions"><button class="btn" id="stop2" hidden>止める</button></div>
+    <div class="regen">
+      <div class="runs-note" id="regenNote">② の今の設定で描きます。</div>
+      <div class="regen-row">
+        <label for="count2">枚数</label>
+        <button class="btn" type="button" id="cnt2Down" aria-label="枚数を減らす">−</button>
+        <input type="number" id="count2" min="1" max="500" inputmode="numeric">
+        <button class="btn" type="button" id="cnt2Up" aria-label="枚数を増やす">＋</button>
+      </div>
+      <div class="regen-row">
+        <button class="btn" type="button" data-n="1">1</button><button class="btn" type="button" data-n="4">4</button>
+        <button class="btn" type="button" data-n="8">8</button><button class="btn" type="button" data-n="16">16</button>
+        <button class="btn primary" type="button" id="regen" style="flex:1">この枚数で生成</button>
+      </div>
+      <div class="regen-row" id="seedNote" hidden><span class="runs-note" id="seedText"></span><button class="btn" type="button" id="seedClear">シードを外す</button></div>
+      <div class="runs-note">フォルダの設定で描きたいときは、下の「② に読み込む」を押してから生成してください。</div>
+    </div>
     <div class="log" id="log" hidden></div>
     <div class="grid" id="grid"></div>
   </section>
@@ -1332,7 +1354,7 @@ function loadLocal(id) {
 
 // --- コマンドと生成 -------------------------------------------------------
 let cmdTimer = null, lastCommand = "", lastCommands = [];
-function changed() { renderZones(); outputs(); saveLocal(); clearTimeout(cmdTimer); cmdTimer = setTimeout(refreshCommand, 200); }
+function changed() { renderZones(); outputs(); syncRegen(); saveLocal(); clearTimeout(cmdTimer); cmdTimer = setTimeout(refreshCommand, 200); }
 async function refreshCommand() {
   const n = [...S.scene, ...S.outfit, ...S.negative].filter(c => Math.abs(c.w - 1) > 1e-6).length + bodyWeighted();
   const warn = $("#warn");
@@ -1386,6 +1408,25 @@ function showImages(list, container) {
     container.appendChild(f);
   }
 }
+// --- ③ で枚数を変えて、そのまま生成 ---------------------------------------------
+function syncRegen() {
+  if (document.activeElement !== $("#count2")) $("#count2").value = $("#count").value;
+  $("#regenNote").textContent = `② の今の設定で描きます(キャラ: ${$("#character").value || "—"})。`;
+  const seed = $("#seed").value.trim();
+  $("#seedNote").hidden = !seed; $("#seedText").textContent = seed ? `シード ${seed} で固定中(同じ絵になります)` : "";
+}
+function setCount(n) {
+  n = Math.max(1, Math.min(500, Math.round(+n || 1)));
+  $("#count").value = n; $("#count2").value = n; changed();
+}
+function initRegen() {
+  $("#count2").addEventListener("change", () => setCount($("#count2").value));
+  $("#cnt2Down").onclick = () => setCount((+$("#count").value || 1) - 1);
+  $("#cnt2Up").onclick = () => setCount((+$("#count").value || 1) + 1);
+  for (const b of $$(".regen [data-n]")) b.onclick = () => setCount(b.dataset.n);
+  $("#seedClear").onclick = () => { $("#seed").value = ""; changed(); toast("シードを外しました(毎回ちがう絵になります)"); };
+  $("#regen").onclick = () => { setCount($("#count2").value); generate(); };
+}
 async function generate() {
   try {
     const j = await api("/api/generate", buildState());
@@ -1393,10 +1434,10 @@ async function generate() {
     $("#status").textContent = j.runs > 1 ? `生成を始めました(全部で ${j.runs} 回)…` : "生成を始めました…"; $("#log").hidden = false; $("#log").textContent = ""; $("#grid").innerHTML = ""; $("#grid").classList.remove("grouped");
     showView("result");
     poll();
-  } catch (e) { $("#err").textContent = e.message; toast("生成できませんでした"); }
+  } catch (e) { $("#err").textContent = e.message; toast("生成できませんでした: " + e.message); }
 }
 function running(on, badge) {
-  $("#generate").disabled = on; $("#stop").hidden = !on; $("#stop2").hidden = !on;
+  $("#generate").disabled = on; $("#regen").disabled = on; $("#stop").hidden = !on; $("#stop2").hidden = !on;
   $("#runBadge").hidden = !on || !badge; if (badge) $("#runBadge").textContent = badge;
 }
 async function poll() {
@@ -1842,7 +1883,7 @@ async function init() {
   $("#bodyReset").onclick = () => { S.body = {}; renderBody(); changed(); toast("体の調整を戻しました"); };
   for (const b of $$("[data-go]")) b.onclick = () => showView(b.dataset.go);
   $("#curChar").onclick = () => showView("char");
-  $("#stop2").onclick = stopJob;
+  $("#stop2").onclick = stopJob; initRegen(); syncRegen();
   showView(store.get("illustgen-ui:view") || "char");
   document.addEventListener("visibilitychange", () => { if (!document.hidden && !jobId) attachRunning(); });
 
