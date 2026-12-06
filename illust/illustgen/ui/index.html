@@ -209,7 +209,7 @@ details.paste select { max-width: 100%; min-width: 0; padding: 5px 8px; border: 
 .regen-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 6px; }
 .regen-row label { font-size: 13px; color: var(--sub); }
 .regen-row[hidden] { display: none; }
-#outfitTagsBox[hidden] { display: none; }
+#outfitTagsBox[hidden], #regenOtBox[hidden] { display: none; }
 .otags button { display: inline-flex; flex-direction: column; align-items: flex-start; line-height: 1.25; }
 .otags button small { font-size: 10px; color: var(--sub); }
 .otags button.off { opacity: .5; text-decoration: line-through; }
@@ -385,6 +385,10 @@ details.paste select { max-width: 100%; min-width: 0; padding: 5px 8px; border: 
       <div class="runs-note" id="regenNote">② の今の設定で描きます。</div>
       <div class="regen-row"><label>服装</label></div>
       <div class="outfit-list" id="regenOutfit"></div>
+      <div id="regenOtBox" hidden>
+        <div class="regen-row"><label>服のタグ(タップで外す・付ける)</label><button class="btn" type="button" id="regenOffReset" hidden>全部戻す</button></div>
+        <div class="outfit-list otags" id="regenOutfitTags"></div>
+      </div>
       <div class="regen-row"><label>髪型</label></div>
       <div class="outfit-list" id="regenHair"></div>
       <div class="regen-row"><label>画風</label></div>
@@ -990,11 +994,13 @@ function curOutfitTags() {
 }
 const plainTag = t => t.replace(/[()]|:[0-9.]+/g, "").trim().toLowerCase();
 function outfitOffNow() { const off = new Set(S.outfitOff || []); return curOutfitTags().filter(t => off.has(plainTag(t))); }
+// ① の服装の下と ③ の結果の両方に並べる(同じ状態を使う)
 function renderOutfitTags() {
   if (!Array.isArray(S.outfitOff)) S.outfitOff = [];
-  const tags = curOutfitTags(), box = $("#outfitTags"); box.innerHTML = "";
-  $("#outfitTagsBox").hidden = !tags.length;
-  const off = new Set(S.outfitOff);
+  const tags = curOutfitTags(), off = new Set(S.outfitOff), n = outfitOffNow().length;
+  for (const [boxSel, wrapSel, resetSel] of [["#outfitTags", "#outfitTagsBox", "#outfitOffReset"], ["#regenOutfitTags", "#regenOtBox", "#regenOffReset"]]) {
+  const box = $(boxSel); box.innerHTML = "";
+  $(wrapSel).hidden = !tags.length; $(resetSel).hidden = !n;
   for (const t of tags) {
     const k = plainTag(t), b = document.createElement("button"); b.type = "button";
     const ja = label("outfit", k);
@@ -1005,7 +1011,7 @@ function renderOutfitTags() {
     b.onclick = () => { S.outfitOff = off.has(k) ? S.outfitOff.filter(x => x !== k) : [...S.outfitOff, k]; changed(); };
     box.appendChild(b);
   }
-  $("#outfitOffReset").hidden = !outfitOffNow().length;
+  }
 }
 
 // --- 自分で付ける日本語の名前 -------------------------------------------------------
@@ -1544,7 +1550,8 @@ function initRegen() {
   $("#cnt2Down").onclick = () => setCount((+$("#count").value || 1) - 1);
   $("#cnt2Up").onclick = () => setCount((+$("#count").value || 1) + 1);
   for (const b of $$(".regen [data-n]")) b.onclick = () => setCount(b.dataset.n);
-  $("#outfitOffReset").onclick = () => { const now = new Set(outfitOffNow().map(plainTag)); S.outfitOff = S.outfitOff.filter(k => !now.has(k)); changed(); };
+  for (const id of ["#outfitOffReset", "#regenOffReset"])
+    $(id).onclick = () => { const now = new Set(outfitOffNow().map(plainTag)); S.outfitOff = S.outfitOff.filter(k => !now.has(k)); changed(); };
   $("#seedClear").onclick = () => { $("#seed").value = ""; changed(); toast("シードを外しました(毎回ちがう絵になります)"); };
   const setSS = v => { setRange("styleStrength", Math.max(0, Math.min(1.5, Math.round(+v * 20) / 20)).toFixed(2)); changed(); };
   $("#styleStrength2").addEventListener("input", () => setSS($("#styleStrength2").value));
