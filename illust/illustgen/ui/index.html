@@ -93,6 +93,8 @@ section.panel h2 { font-size: 14px; margin: 0 0 8px; color: var(--sub); font-wei
 .pchip .ja { font-size: 14px; font-weight: 600; line-height: 1.3; }
 .pchip .en { font-size: 11px; color: var(--sub); line-height: 1.2; }
 .pchip.neg { box-shadow: inset 3px 0 0 var(--neg); }
+.pall { padding: 5px 12px; border-radius: 10px; border: 1px dashed var(--line); background: transparent; color: var(--ink); font-size: 13px; font-weight: 600; cursor: pointer; }
+.pall.neg { border-color: var(--neg); }
 .outfit-list { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 2px; }
 .outfit-list:empty { display: none; }
 .outfit-list button { border: 1px solid var(--line); background: transparent; color: inherit; border-radius: 8px; padding: 4px 10px; cursor: pointer; font-size: 13px; }
@@ -686,10 +688,32 @@ function renderTabs() {
     tabs.appendChild(b);
   }
 }
+// カテゴリのタグを全部入れる。ネガティブ用 → ネガティブ欄、ほか → シーン欄(服装欄を選んでいて指定の服なら服装欄)
+function addAllTags(cat) {
+  const zone = cat.zone === "negative" ? "negative" : (activeZone === "outfit" && S.outfitMode === "custom" ? "outfit" : "scene");
+  const have = new Set(S[zone].map(c => c.tag.toLowerCase()));
+  let added = 0, skipped = 0;
+  for (const t of cat.tags) {
+    if (have.has(t.tag.toLowerCase())) { skipped++; continue; }
+    have.add(t.tag.toLowerCase()); S[zone].push({ tag: t.tag, w: t.w || 1 }); added++;
+  }
+  const where = { scene: "シーン", outfit: "服装", negative: "ネガティブ" }[zone];
+  if (!added) { toast("全部もう入っています"); return; }
+  changed(); toast(`「${cat.ja}」を${where}欄に ${added} 個入れました${skipped ? `(${skipped} 個はもう入っていました)` : ""}`);
+}
 function renderPalette() {
   const pal = $("#palette"); pal.innerHTML = "";
   const q = $("#search").value.trim().toLowerCase();
   const cats = q ? allCats() : allCats().filter(c => c.id === currentTab);
+  // カテゴリのタグを全部まとめて欄に入れるボタン(検索していないとき)
+  if (!q && cats[0] && cats[0].tags.length) {
+    const cat = cats[0], b = document.createElement("button");
+    b.type = "button"; b.className = "pall" + (cat.zone === "negative" ? " neg" : "");
+    b.textContent = `＋ ${cat.zone === "negative" ? "ネガティブに" : ""}全部入れる(${cat.tags.length} 個)`;
+    b.title = "このカテゴリのタグを全部、欄に入れます(もう入っているものは飛ばします)";
+    b.onclick = () => addAllTags(cat);
+    pal.appendChild(b);
+  }
   for (const cat of cats) for (const t of cat.tags) {
     if (q && !(t.ja.toLowerCase().includes(q) || t.tag.toLowerCase().includes(q))) continue;
     const el = document.createElement("div");
