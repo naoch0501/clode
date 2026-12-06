@@ -572,6 +572,36 @@ def ui_root(tmp_path):
     return root
 
 
+def test_outfit_off(tmp_path):
+    """服のタグを1つずつ外す: 残りを --outfit で渡し、外したタグはネガティブへ。"""
+    from illustgen import ui
+    root = tmp_path / "r"
+    write_char(root / "characters/hina", reference_images=[], outfit="frilled shirt, plaid skirt, stuffed bunny toy, holding stuffed bunny toy",
+               outfits={"room": "pink t-shirt, short shorts, stuffed bunny toy"})
+    def run(**st):
+        args = ui.build_args({"character": "hina", "scene": "smile", **st}, root)
+        return args, dict(zip(args, args[1:]))
+    off = ["stuffed bunny toy", "Holding Stuffed Bunny Toy"]
+    args, p = run(outfit_off=off)
+    assert p["--outfit"] == "frilled shirt, plaid skirt" and p["--negative"] == "stuffed bunny toy, holding stuffed bunny toy"
+    args, p = run(outfit_mode="preset", outfit_preset="room", outfit_off=off)
+    assert "--outfit-preset" not in args and p["--outfit"] == "pink t-shirt, short shorts"
+    assert p["--negative"].startswith("stuffed bunny toy")
+    args, p = run(outfit_off=["cat ears"])                         # 今の服に無いタグだけなら今までどおり
+    assert "--outfit" not in args and "--negative" not in args
+    args, p = run(outfit_mode="preset", outfit_preset="room", outfit_off=["cat ears"])
+    assert p["--outfit-preset"] == "room"
+    args, p = run(outfit_mode="preset", outfit_preset="room", outfit_off=["pink t-shirt", "short shorts", "stuffed bunny toy"])
+    assert "--no-outfit" in args and "--outfit" not in args
+    args, p = run(scene="smile, holding stuffed bunny toy", outfit_off=off)   # シーンに入れたものはネガティブに入れない
+    assert p["--negative"] == "stuffed bunny toy"
+    args, p = run(outfit_mode="nude", outfit_off=off)              # 全裸・指定の服では使わない
+    assert "--no-outfit" in args and "--outfit" not in args
+    for bad in ("x", ["a" * 101], [""] , ["t"] * 51, [1]):
+        with pytest.raises(ui.UIError):
+            run(outfit_off=bad)
+
+
 def test_body_sliders(tmp_path):
     """体の調整のスライダー(0.1 刻みの強さ): 左右のタグ、境目、反対のタグはネガティブ、欄にあるタグは重ねない。"""
     from illustgen import ui

@@ -209,6 +209,10 @@ details.paste select { max-width: 100%; min-width: 0; padding: 5px 8px; border: 
 .regen-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 6px; }
 .regen-row label { font-size: 13px; color: var(--sub); }
 .regen-row[hidden] { display: none; }
+#outfitTagsBox[hidden] { display: none; }
+.otags button { display: inline-flex; flex-direction: column; align-items: flex-start; line-height: 1.25; }
+.otags button small { font-size: 10px; color: var(--sub); }
+.otags button.off { opacity: .5; text-decoration: line-through; }
 #count2 { width: 5em; padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); font-size: 15px; text-align: center; }
 .regen-row .btn { min-width: 2.6em; }
 .trmark { display: inline-block; margin-left: 4px; padding: 0 4px; border: 1px solid var(--line); border-radius: 4px; font-size: 9px; color: var(--sub); vertical-align: 1px; }
@@ -244,6 +248,10 @@ details.paste select { max-width: 100%; min-width: 0; padding: 5px 8px; border: 
     <div class="seg big" id="outfitMode"><button data-mode="default">いつもの服</button><button data-mode="nude">全裸</button><button data-mode="custom">指定</button></div>
     <div class="outfit-list" id="outfitList"></div>
     <div class="outfit-note" id="outfitNote"></div>
+    <div id="outfitTagsBox" hidden>
+      <div class="regen-row"><label>服のタグ(タップで外す・付ける)</label><button class="btn" type="button" id="outfitOffReset" hidden>全部戻す</button></div>
+      <div class="outfit-list otags" id="outfitTags"></div>
+    </div>
     <h2 style="margin-top:12px">髪型</h2>
     <select id="hairstyle" hidden></select>
     <div class="outfit-list" id="hairBtns"></div>
@@ -646,7 +654,7 @@ const label = (zone, tag) => { const k = tag.toLowerCase(); return MY.get(k) || 
 // 付属の訳の辞書(ui/tag_ja.yaml)だけから出た名前か
 const fromTR = (zone, tag) => { const k = tag.toLowerCase(); return !MY.has(k) && !JA.has(k) && !(zone === "negative" && JA_NEG.has(k)) && TR.has(k); };
 const hasJa = t => /[\u3040-\u30ff\u3400-\u9fff\uff66-\uff9f]/.test(t);
-const S = { scene: [], outfit: [], negative: [], outfitMode: "default", outfitPreset: "" };
+const S = { scene: [], outfit: [], negative: [], outfitMode: "default", outfitPreset: "", outfitOff: [] };
 let activeZone = "scene", currentTab = null, jobId = null, pollTimer = null;
 
 function toast(msg) { const t = $("#toast"); t.textContent = msg; t.classList.add("show"); clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove("show"), 1800); }
@@ -970,7 +978,34 @@ function renderZones() {
     : S.outfitMode === "preset" ? `「${S.outfitPreset}」の服: ${outfits[S.outfitPreset]}(--outfit-preset ${S.outfitPreset})`
     : S.outfitMode === "nude" ? "服を着せません(--no-outfit)。" : "";
   $(".zone[data-zone=outfit]").hidden = S.outfitMode !== "custom";
+  renderOutfitTags();
   renderHair(); renderHeader(); queueGallery();
+}
+
+// --- 服のタグを1つずつ外す(いつもの服・切り替えの服) ---------------------------------
+function curOutfitTags() {
+  const ch = currentChar(); if (!ch) return [];
+  const base = S.outfitMode === "default" ? ch.outfit : S.outfitMode === "preset" ? (ch.outfits || {})[S.outfitPreset] : "";
+  return String(base || "").split(",").map(t => t.trim()).filter(Boolean);
+}
+const plainTag = t => t.replace(/[()]|:[0-9.]+/g, "").trim().toLowerCase();
+function outfitOffNow() { const off = new Set(S.outfitOff || []); return curOutfitTags().filter(t => off.has(plainTag(t))); }
+function renderOutfitTags() {
+  if (!Array.isArray(S.outfitOff)) S.outfitOff = [];
+  const tags = curOutfitTags(), box = $("#outfitTags"); box.innerHTML = "";
+  $("#outfitTagsBox").hidden = !tags.length;
+  const off = new Set(S.outfitOff);
+  for (const t of tags) {
+    const k = plainTag(t), b = document.createElement("button"); b.type = "button";
+    const ja = label("outfit", k);
+    b.innerHTML = "<span></span><small></small>";
+    b.querySelector("span").textContent = ja || k; b.querySelector("small").textContent = ja ? k : "";
+    b.classList.toggle("off", off.has(k)); b.setAttribute("aria-pressed", String(!off.has(k)));
+    b.title = off.has(k) ? "タップでまた付ける" : "タップで外す(ネガティブにも入ります)";
+    b.onclick = () => { S.outfitOff = off.has(k) ? S.outfitOff.filter(x => x !== k) : [...S.outfitOff, k]; changed(); };
+    box.appendChild(b);
+  }
+  $("#outfitOffReset").hidden = !outfitOffNow().length;
 }
 
 // --- 自分で付ける日本語の名前 -------------------------------------------------------
@@ -1356,6 +1391,7 @@ function buildState() {
   return {
     character: $("#character").value, rating: $("#r18").checked ? "r18" : "general",
     scene: S.scene, outfit: S.outfit, negative: S.negative, outfit_mode: S.outfitMode, outfit_preset: S.outfitPreset,
+    outfit_off: ["default", "preset"].includes(S.outfitMode) ? outfitOffNow().map(plainTag) : [],
     body: bodyState(),
     hairstyle: $("#hairstyle").value,
     lora: loraName || null, lora_strength: loraName ? ls : null,
@@ -1380,10 +1416,11 @@ function saveLocal() {
 function loadLocal(id) {
   fillSelects(); applyDefaults();
   const v = store.get("illustgen-ui:" + id);
-  S.body = {};
+  S.body = {}; S.outfitOff = [];
   if (v) {
     Object.assign(S, v.S || {});
     if (!S.body || typeof S.body !== "object") S.body = {};
+    if (!Array.isArray(S.outfitOff)) S.outfitOff = [];
     for (const [k, sel] of [["hair", "#hairstyle"], ["lora", "#lora"], ["style", "#style"], ["ls", "#loraStrength"], ["ss", "#styleStrength"], ["cfg", "#cfg"], ["count", "#count"], ["name", "#name"]])
       if (v[k] != null) $(sel).value = v[k];
     if (v.r18 != null) $("#r18").checked = v.r18;
@@ -1456,7 +1493,7 @@ function showImages(list, container) {
 function syncRegen() {
   if (document.activeElement !== $("#count2")) $("#count2").value = $("#count").value;
   const ol = S.outfitMode === "preset" ? "👗 " + S.outfitPreset : { default: "いつもの服", nude: "全裸", custom: "指定の服" }[S.outfitMode];
-  $("#regenNote").textContent = `② の今の設定で描きます(${$("#character").value || "—"}・${ol}・${$("#hairstyle").value ? "💇 " + $("#hairstyle").value : "いつもの髪型"}${$("#style").value === "none" ? "・画風なし" : $("#style").value ? "・🎨 " + $("#style").value : ""})。`;
+  $("#regenNote").textContent = `② の今の設定で描きます(${$("#character").value || "—"}・${ol}・${$("#hairstyle").value ? "💇 " + $("#hairstyle").value : "いつもの髪型"}${outfitOffNow().length ? `・服のタグ ${outfitOffNow().length} 個 OFF` : ""}${$("#style").value === "none" ? "・画風なし" : $("#style").value ? "・🎨 " + $("#style").value : ""})。`;
   renderRegenOpts();
   // 画風の強さ(② の「詳細」の画風の強さと同じ値)
   const ss = +$("#styleStrength").value, d = charDefaults(currentChar()), none = $("#style").value === "none";
@@ -1507,6 +1544,7 @@ function initRegen() {
   $("#cnt2Down").onclick = () => setCount((+$("#count").value || 1) - 1);
   $("#cnt2Up").onclick = () => setCount((+$("#count").value || 1) + 1);
   for (const b of $$(".regen [data-n]")) b.onclick = () => setCount(b.dataset.n);
+  $("#outfitOffReset").onclick = () => { const now = new Set(outfitOffNow().map(plainTag)); S.outfitOff = S.outfitOff.filter(k => !now.has(k)); changed(); };
   $("#seedClear").onclick = () => { $("#seed").value = ""; changed(); toast("シードを外しました(毎回ちがう絵になります)"); };
   const setSS = v => { setRange("styleStrength", Math.max(0, Math.min(1.5, Math.round(+v * 20) / 20)).toFixed(2)); changed(); };
   $("#styleStrength2").addEventListener("input", () => setSS($("#styleStrength2").value));

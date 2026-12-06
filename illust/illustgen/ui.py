@@ -817,6 +817,15 @@ def _plain(tag: str) -> str:
     return re.sub(r"[()]|:[0-9.]+", "", tag).strip().lower()
 
 
+def _outfit_off(v) -> set[str]:
+    """服のタグのうち、外すもの(小文字・強さなし)。"""
+    if not v:
+        return set()
+    if not isinstance(v, list) or len(v) > 50 or not all(isinstance(t, str) and 0 < len(t) <= 100 for t in v):
+        raise UIError("外す服のタグの指定がおかしいです(1つ 100 文字まで、50 個まで)。")
+    return {_plain(t) for t in v}
+
+
 def build_args(state: dict, root: Path = ROOT, cid: str | None = None, main: bool = True,
                use_seed: bool = True, chars: dict | None = None) -> list[str]:
     """画面の状態から generate の引数を作る（python -m illustgen の後ろに付く部分）。
@@ -843,7 +852,24 @@ def build_args(state: dict, root: Path = ROOT, cid: str | None = None, main: boo
         args += ["-n", str(count)]
 
     mode = state.get("outfit_mode", "default")
-    if mode == "nude":
+    off_tags = _outfit_off(state.get("outfit_off")) if main and mode in ("default", "preset") else set()
+    removed: list[str] = []
+    if off_tags:
+        # 服のタグを1つずつ外す(小物など)。外すものがあれば、残りを --outfit で渡す
+        base = str(char.get("outfit") or "") if mode == "default" else \
+            str((char.get("outfits") or {}).get(str(state.get("outfit_preset") or ""), ""))
+        tags = [t.strip() for t in base.split(",") if t.strip()]
+        removed = [t for t in tags if _plain(t) in off_tags]
+        if removed:
+            rest = ", ".join(t for t in tags if _plain(t) not in off_tags)
+            if rest:
+                safety.check_prompt(rest, "服装")
+                args += ["--outfit", rest]
+            else:
+                args.append("--no-outfit")
+    if removed:
+        pass   # 上で --outfit / --no-outfit を入れた
+    elif mode == "nude":
         args.append("--no-outfit")
     elif mode == "custom":
         outfit = join_tags(state.get("outfit"))
@@ -904,6 +930,7 @@ def build_args(state: dict, root: Path = ROOT, cid: str | None = None, main: boo
     args += ["-s", scene]
     in_scene = {_plain(t) for t in scene.split(",")}   # シーンに自分で入れたタグは、ネガティブに入れない
     negative = _add_missing(join_tags(state.get("negative")), [t for t in body_neg if _plain(t) not in in_scene])
+    negative = _add_missing(negative, [_plain(t) for t in removed if _plain(t) not in in_scene])   # 外した小物が出ないように
     if state.get("avoid_own_outfit", True) and mode in ("nude", "custom", "preset") and char.get("outfit"):
         # 服を替えたときは、そのキャラの普段の服が混ざらないようにネガティブに入れる
         worn = join_tags(state.get("outfit")) if mode == "custom" else \
