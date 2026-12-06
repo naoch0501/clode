@@ -611,6 +611,8 @@ def test_body_sliders(tmp_path):
     assert t({"nipples": 1.3}) == (["(large nipples:1.3)"], ["small nipples", "inverted nipples"])
     assert t({"thick": 1.2}) == (["(thick nipples:1.2)"], ["small nipples"])
     assert t({"thick": -0.8}) == ([], ["(thick nipples:0.8)"])
+    assert t({"inverted": 1.3}) == (["(inverted nipples:1.3)"], ["large nipples", "long nipples", "thick nipples", "erect nipples"])
+    assert t({"inverted": -0.8}) == ([], ["(inverted nipples:0.8)"])
     assert t({"nipples": -0.7}) == (["(small nipples:0.7)"], ["large nipples", "long nipples"])
     assert t({"pubic": 0.7}) == (["(female pubic hair:0.7)", "(sparse pubic hair:1.1)"], ["shaved pussy"])
     assert t({"pubic": 1.0}) == (["female pubic hair"], ["shaved pussy"])
@@ -639,9 +641,14 @@ def test_body_sliders(tmp_path):
     pairs = dict(zip(args, args[1:]))
     assert pairs["-s"] == "smile, (large areolae:1.5), female pubic hair, (puffy nipples:1.2), shaved pussy"
     assert pairs["--negative"] == "1boy, small areolae, pubic hair"   # シーンに入れた female pubic hair は入れない
+    # ぶつかるスライダー(大きさ ↔ 陥没)はシーンが勝ち、同じタグをネガティブに入れない
+    args = ui.build_args({"character": "suu", "scene": "smile", "body": {"nipples": 1.2, "inverted": 1.2}}, root)
+    pairs = dict(zip(args, args[1:]))
+    assert pairs["-s"] == "smile, (large nipples:1.2), (inverted nipples:1.2)"
+    assert pairs["--negative"] == "small nipples, long nipples, thick nipples, erect nipples"
     pl = ui.tags_payload(tmp_path / "a", tmp_path / "b", tmp_path / "c")["body_sliders"]
     assert (pl["min"], pl["max"], pl["breasts_w"]) == (0.5, 1.5, 1.2) and pl["breasts"][3]["ja"] == "大きめ"
-    assert [s["id"] for s in pl["sliders"]] == ["spread", "nipples", "thick", "areolae", "puffy", "pubic"]
+    assert [s["id"] for s in pl["sliders"]] == ["spread", "nipples", "thick", "inverted", "areolae", "puffy", "pubic"]
 
 
 def test_tag_ja(tmp_path):
