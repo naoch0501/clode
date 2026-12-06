@@ -377,6 +377,8 @@ details.paste select { max-width: 100%; min-width: 0; padding: 5px 8px; border: 
       <div class="outfit-list" id="regenOutfit"></div>
       <div class="regen-row"><label>髪型</label></div>
       <div class="outfit-list" id="regenHair"></div>
+      <div class="regen-row"><label>画風</label></div>
+      <div class="outfit-list" id="regenStyle"></div>
       <div class="regen-row" id="regenStyleRow">
         <label for="styleStrength2">画風の強さ</label>
         <button class="btn" type="button" id="ss2Down" aria-label="画風を弱く">−</button>
@@ -1430,7 +1432,7 @@ function showImages(list, container) {
 function syncRegen() {
   if (document.activeElement !== $("#count2")) $("#count2").value = $("#count").value;
   const ol = S.outfitMode === "preset" ? "👗 " + S.outfitPreset : { default: "いつもの服", nude: "全裸", custom: "指定の服" }[S.outfitMode];
-  $("#regenNote").textContent = `② の今の設定で描きます(${$("#character").value || "—"}・${ol}・${$("#hairstyle").value ? "💇 " + $("#hairstyle").value : "いつもの髪型"})。`;
+  $("#regenNote").textContent = `② の今の設定で描きます(${$("#character").value || "—"}・${ol}・${$("#hairstyle").value ? "💇 " + $("#hairstyle").value : "いつもの髪型"}${$("#style").value === "none" ? "・画風なし" : $("#style").value ? "・🎨 " + $("#style").value : ""})。`;
   renderRegenOpts();
   // 画風の強さ(② の「詳細」の画風の強さと同じ値)
   const ss = +$("#styleStrength").value, d = charDefaults(currentChar()), none = $("#style").value === "none";
@@ -1461,6 +1463,15 @@ function renderRegenOpts() {
     b.setAttribute("aria-pressed", String(name === cur));
     b.onclick = () => { $("#hairstyle").value = name; changed(); };
     hb.appendChild(b);
+  }
+  // 画風(② の「詳細」の画風と同じ値)
+  const sb = $("#regenStyle"); sb.innerHTML = "";
+  const curS = $("#style").value, defS = charDefaults(ch).style;
+  for (const [val, text] of [["", `キャラの標準(${defS || "なし"})`], ...META.styles.map(s => [s.id, "🎨 " + s.id]), ["none", "画風なし"]]) {
+    const b = document.createElement("button"); b.type = "button"; b.textContent = text;
+    b.setAttribute("aria-pressed", String(val === curS));
+    b.onclick = () => { $("#style").value = val; changed(); };
+    sb.appendChild(b);
   }
 }
 function setCount(n) {
