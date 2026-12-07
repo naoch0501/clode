@@ -44,7 +44,10 @@ powershell -ExecutionPolicy Bypass -File C:\clode\windows\drama3\remote\start.ps
   この URL をスマホに送って開きます（自分宛てのメールやメモアプリなど）。一度開けばログイン状態が保存されるので、
   次からは `?token=` を付けずに `http://100.x.x.x:8765/` で開けます。ホーム画面に追加しておくと便利です。
 - 最初はモデルの読み込みに数分かかります。画面上の「エンジン」が「準備OK」になれば生成できます。
-- 止めるときは、PowerShell の画面で `Ctrl + C` を押します。
+- 止めるときは、PowerShell の画面で `Ctrl + C` を押します。止まらないときは、別の PowerShell で次を実行すると強制終了できます。
+  ```powershell
+  powershell -ExecutionPolicy Bypass -File C:\clode\windows\drama3\remote\stop.ps1
+  ```
 
 **サーバーが動いている間、PC はスリープしません**（画面は消えても大丈夫です）。PC の電源を切ったり、
 PowerShell の画面を閉じたりすると、スマホからは使えなくなります。

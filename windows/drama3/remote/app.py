@@ -256,7 +256,7 @@ class ServeEngine:
         if self.proc and self.proc.poll() is None:
             self.proc.terminate()
             try:
-                self.proc.wait(timeout=15)
+                self.proc.wait(timeout=5)
             except subprocess.TimeoutExpired:
                 self.proc.kill()
 
@@ -831,7 +831,9 @@ def main():
     print("（この URL のトークンは人に見せないでください。止めるときはこの画面で Ctrl + C）")
     print("=" * 70, flush=True)
     try:
-        uvicorn.run(app, host=os.environ.get("DRAMA3_REMOTE_HOST", "0.0.0.0"), port=PORT, log_level="warning")
+        # スマホとの接続が残っていても Ctrl + C で数秒以内に止まるように、終了待ちを 2 秒にする
+        uvicorn.run(app, host=os.environ.get("DRAMA3_REMOTE_HOST", "0.0.0.0"), port=PORT, log_level="warning",
+                    timeout_graceful_shutdown=2, timeout_keep_alive=5)
     finally:
         ENGINE.stop()
 
