@@ -271,6 +271,17 @@ python -m illustgen generate -c characters/beni -s "..." --seed 1234567890 -n 1 
    ```
 3. 表示されたアドレスを開く。Tailscale のときは `http://<PC の名前>:8189`(例: `http://desktop-xxxx:8189`)でも開ける
 
+**Windows からダブルクリックで起動する**: `illust/windows/` の bat をデスクトップにコピーしておくと、ターミナルを開かずに起動できる。
+```bash
+cp ~/clode/illust/windows/*.bat "$(wslpath "$(cmd.exe /c 'echo %USERPROFILE%' 2>/dev/null | tr -d '\r')")/Desktop/"
+```
+(デスクトップが OneDrive の中にあるときは `/Desktop/` を `/OneDrive/Desktop/` に変える)
+- `start_all.bat`: ComfyUI と画面の両方を別のウィンドウで開く(画面は 15 秒待ってから)
+- `start_comfyui.bat` / `start_ui.bat`: 片方だけ開く(スマホから使える `--host 0.0.0.0` で起動)
+- 止めるときは、そのウィンドウで `Ctrl+C`(「バッチ ジョブを終了しますか」には `Y`)か、ウィンドウを閉じる
+- エラーで止まったときはウィンドウが開いたままになるので、メッセージを読める
+- WSL のディストリビューションが既定のものでないときは、bat の `wsl.exe` を `wsl.exe -d Ubuntu` のように書き換える
+
 **iPhone のホーム画面に追加する**: Safari でアドレスを開き、共有ボタン →「ホーム画面に追加」。アイコンから開くと、アドレスバーのない全画面で開く。PC で UI が動いているときだけ使える。
 
 画面の下のタブで切り替えます。
