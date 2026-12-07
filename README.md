@@ -64,6 +64,15 @@ source scripts/env.sh && tensorboard --logdir Style-Bert-VITS2/Data/myvoice/mode
 # Windows のブラウザで http://localhost:6006
 ```
 
+## 3.5 環境音の入った録音から、きれいな区間だけを使う（任意）
+
+```bash
+python scripts/make_refs.py -n myvoice --mode sbv2   # sources/myvoice/ の録音 → inputs/myvoice/
+python scripts/make_refs.py -n myvoice               # Drama-3-Japanese 用の参照音声（10〜15 秒 + 書き起こし）→ refs/myvoice/
+```
+
+雑音の判定には Microsoft の [DNSMOS](https://github.com/microsoft/DNS-Challenge)（CC BY 4.0）を使います。詳しくは [docs/drama3-refs.md](docs/drama3-refs.md)。
+
 ## 4. 喋らせる
 
 ```bash
@@ -98,6 +107,9 @@ WebUI の「データセット作成」で文字起こしをする場合は、**
 | `scripts/check_gpu.py` | GPU が学習に使えるかの確認 |
 | `scripts/train.sh` | 分割・文字起こし・前処理・学習 |
 | `scripts/speak.py` | テキスト → wav |
+| `scripts/make_refs.py` | 録音から環境音のない区間だけを切り出す（Drama-3 用の 10〜15 秒 + 書き起こし / SBV2 学習素材）。[docs/drama3-refs.md](docs/drama3-refs.md) |
+| `sources/<名前>/` | make_refs.py に渡す録音の置き場（git 管理外） |
+| `refs/<名前>/` | make_refs.py が作る参照音声と書き起こし（git 管理外） |
 | `inputs/<名前>/` | 録音ファイル置き場（git 管理外） |
 | `Style-Bert-VITS2/` | 本体（02 で clone、git 管理外）。学習データは `Data/`、完成モデルは `model_assets/` |
 

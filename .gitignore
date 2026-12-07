@@ -4,11 +4,17 @@ venv/
 
 # 音声データ・生成物（個人の声なのでコミットしない）
 inputs/
+sources/
+refs/
+*.lab
 *.wav
 *.mp3
 *.flac
 *.m4a
 *.ogg
 *.opus
+
+# 自動ダウンロードするモデル（DNSMOS など）
+models/
 
 __pycache__/

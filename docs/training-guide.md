@@ -7,6 +7,10 @@
 
 ## 0. 録音ファイルを置く（Windows 側）
 
+> 環境音（物音・車・エアコンなど）がところどころ入っている録音は、`sources\myvoice` に置いて
+> `python scripts/make_refs.py -n myvoice --mode sbv2` を実行すると、きれいな区間だけが `inputs\myvoice` に入ります
+> （手順 1 で Ubuntu を起動してから実行。詳しくは [drama3-refs.md](drama3-refs.md)）。
+
 1. エクスプローラーのアドレス欄に次を貼り付けて Enter:
    ```
    \\wsl$\Ubuntu-24.04\home\naoch\clode\inputs\myvoice
