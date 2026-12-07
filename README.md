@@ -40,6 +40,8 @@ python scripts/check_gpu.py             # 「GPU: AMD Radeon RX 9070 XT」「OK�
 
 ## 3. 学習
 
+> 毎回の学習手順を 1 ステップずつ詳しく書いたものは [docs/training-guide.md](docs/training-guide.md) にあります。
+
 録音ファイルを `inputs/<モデル名>/` に置きます（例: `inputs/myvoice/rec01.wav`）。
 素材の作り方は [docs/recording-tips.md](docs/recording-tips.md) を参照してください。
 
