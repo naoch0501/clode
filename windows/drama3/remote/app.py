@@ -788,9 +788,24 @@ def local_urls() -> list[str]:
     return urls
 
 
+class _DropClientResets:
+    """スマホ側が接続を切ったときに Windows の asyncio が出す ConnectionResetError (WinError 10054) を表示しない。"""
+
+    def filter(self, record) -> bool:
+        exc = record.exc_info[1] if record.exc_info else None
+        if isinstance(exc, (ConnectionResetError, ConnectionAbortedError, BrokenPipeError)):
+            return False
+        msg = record.getMessage()
+        return "WinError 10054" not in msg and "WinError 10053" not in msg
+
+
 def main():
+    import logging
+
     import uvicorn
 
+    for name in ("asyncio", "uvicorn.error"):
+        logging.getLogger(name).addFilter(_DropClientResets())
     init_db()
     if os.name == "nt":
         # サーバーが動いている間は PC をスリープさせない（画面は消えてもよい）
