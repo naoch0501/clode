@@ -17,4 +17,7 @@ __pycache__/
 windows/drama3/models/
 windows/drama3/voices/
 windows/drama3/outputs/
+windows/drama3/remote/data/
+windows/drama3/remote/.venv/
+__pycache__/
 *.gguf

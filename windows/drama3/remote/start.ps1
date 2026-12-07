@@ -1,0 +1,76 @@
+﻿<#
+.SYNOPSIS
+  スマホから使う Drama-3 Remote を起動する。初回は Python の仮想環境とファイアウォールの設定も行う。
+
+.EXAMPLE
+  powershell -ExecutionPolicy Bypass -File C:\clode\windows\drama3\remote\start.ps1
+
+.NOTES
+  止めるときはこの画面で Ctrl + C。
+  環境変数 DRAMA3_REMOTE_PORT でポートを変えられる（既定 8765）。
+#>
+param([switch]$SkipFirewall)
+
+$ErrorActionPreference = 'Stop'
+try { [Console]::OutputEncoding = [System.Text.Encoding]::UTF8; $OutputEncoding = [System.Text.Encoding]::UTF8 } catch {}
+$env:PYTHONUTF8 = '1'
+$env:PYTHONIOENCODING = 'utf-8'
+
+$Here = $PSScriptRoot
+$Venv = Join-Path $Here '.venv'
+$Py = Join-Path $Venv 'Scripts\python.exe'
+$Port = if ($env:DRAMA3_REMOTE_PORT) { [int]$env:DRAMA3_REMOTE_PORT } else { 8765 }
+
+# --- Python ---------------------------------------------------------------------
+function Find-Python {
+  # Microsoft Store の「python」ダミーを避けるため、実際に動くか確かめる
+  foreach ($c in @(@('py', '-3'), @('python'))) {
+    $cmd = Get-Command $c[0] -ErrorAction SilentlyContinue
+    if (-not $cmd -or $cmd.Source -like '*WindowsApps*') { continue }
+    $ver = & $c[0] @($c[1..9] | Where-Object { $_ }) -c "import sys; print('%d.%d' % sys.version_info[:2])" 2>$null
+    if ($LASTEXITCODE -eq 0 -and $ver -match '^3\.(\d+)$' -and [int]$Matches[1] -ge 10) { return ,$c }
+  }
+  return $null
+}
+
+if (-not (Test-Path $Py)) {
+  $pyCmd = Find-Python
+  if (-not $pyCmd) {
+    Write-Host "Python 3.10 以上が見つかりません。次を実行してから、PowerShell を開き直してもう一度 start.ps1 を実行してください:"
+    Write-Host ""
+    Write-Host "  winget install Python.Python.3.12"
+    exit 1
+  }
+  Write-Host "==> 仮想環境を作成: $Venv"
+  & $pyCmd[0] @($pyCmd[1..9] | Where-Object { $_ }) -m venv $Venv
+  if ($LASTEXITCODE -ne 0) { throw "仮想環境の作成に失敗しました" }
+}
+
+# requirements.txt が変わったときだけ pip install する
+$req = Join-Path $Here 'requirements.txt'
+$stamp = Join-Path $Venv 'requirements.sha256'
+$hash = (Get-FileHash -Algorithm SHA256 $req).Hash
+if (-not (Test-Path $stamp) -or (Get-Content $stamp -Raw).Trim() -ne $hash) {
+  Write-Host "==> 必要なパッケージをインストール"
+  & $Py -m pip install --disable-pip-version-check -q -r $req
+  if ($LASTEXITCODE -ne 0) { throw "pip install に失敗しました" }
+  Set-Content -Path $stamp -Value $hash
+}
+
+# --- ファイアウォール（初回だけ、管理者の確認あり） ---------------------------------------
+$ruleName = "Drama3 Remote ($Port)"
+if (-not $SkipFirewall -and -not (Get-NetFirewallRule -DisplayName $ruleName -ErrorAction SilentlyContinue)) {
+  Write-Host "==> ファイアウォールに許可ルールを追加します（Tailscale と自宅のネットワークからだけ、ポート $Port）"
+  Write-Host "    管理者の確認画面が出たら「はい」を押してください。"
+  $cmd = "New-NetFirewallRule -DisplayName '$ruleName' -Direction Inbound -Protocol TCP -LocalPort $Port " +
+         "-RemoteAddress 100.64.0.0/10,LocalSubnet -Action Allow -Profile Any | Out-Null"
+  try {
+    Start-Process powershell -Verb RunAs -Wait -ArgumentList @('-NoProfile', '-Command', $cmd)
+  } catch {
+    Write-Warning "ファイアウォールの設定をスキップしました。スマホから繋がらない場合は start.ps1 をもう一度実行してください。"
+  }
+}
+
+# --- 起動 -----------------------------------------------------------------------
+Write-Host "==> Drama-3 Remote を起動します（初回はモデルの読み込みに数分かかります）"
+& $Py (Join-Path $Here 'app.py')
