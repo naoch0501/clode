@@ -476,8 +476,10 @@ async def auth(request: Request, call_next):
     tok = request.query_params.get("token")
     if request.url.path == "/" and tok:
         if secrets.compare_digest(tok, TOKEN):
-            resp = RedirectResponse("/", status_code=303)
-            resp.set_cookie("d3token", TOKEN, max_age=3600 * 24 * 365, httponly=True, samesite="strict")
+            # メールや LINE のリンクから開いたときも Cookie が使えるように Lax にし、
+            # リダイレクトせずにそのまま画面を返す（URL のトークンは画面側の JS で消す）
+            resp = index()
+            resp.set_cookie("d3token", TOKEN, max_age=3600 * 24 * 365, httponly=True, samesite="lax")
             return resp
     given = request.cookies.get("d3token") or request.headers.get("x-token") or ""
     if not secrets.compare_digest(given, TOKEN):

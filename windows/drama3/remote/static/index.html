@@ -359,6 +359,8 @@ async function route() {
     else await viewHome();
   } catch(e) { app.innerHTML = `<div class="card bad">${esc(e.message)}</div><a class="btn" href="#/">一覧へ</a>`; }
 }
+// URL に付いているトークンを、履歴とアドレス欄から消す（ホーム画面に追加したときにトークン無しの URL になる）
+if (location.search.includes('token=')) history.replaceState(null, '', '/' + location.hash);
 addEventListener('hashchange', () => { OPEN_MORE = new Set(); window.scrollTo(0,0); route(); });
 route();
 </script>
