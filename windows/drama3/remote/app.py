@@ -697,6 +697,7 @@ class RenderIn(BaseModel):
     trim: bool = True
     fade: bool = True
     asmr: str = Field("none", pattern="^(none|left|right)$")
+    denoise: str = Field("off", pattern="^(off|weak|strong)$")
 
 
 @app.post("/api/projects/{pid}/render")
@@ -718,6 +719,11 @@ def render(pid: int, body: RenderIn):
     chains = []
     for i in range(n):
         f = f"[{i}:a]aresample=44100,aformat=sample_fmts=s16:channel_layouts=mono"
+        # 参照音声のヒスノイズが再現されている場合の除去（無音を詰める処理より前に入れる）
+        if body.denoise == "weak":
+            f += ",afftdn=nf=-30"
+        elif body.denoise == "strong":
+            f += ",highpass=f=80,afftdn=nf=-22"
         if body.trim:
             f += ",silenceremove=start_periods=1:start_threshold=-50dB"
         if i < n - 1 and body.gap > 0:

@@ -241,7 +241,7 @@ async function viewProject(id, keepScroll) {
   const done = takes.filter(t => ['done','failed','cancelled'].includes(t.status)).length;
   const pending = takes.filter(t => ['queued','running'].includes(t.status)).length;
   const allSelected = p.paragraphs.every(g => g.selected);
-  const fo = p.final?.opts || recall('render', {gap: 0.4, trim: true, fade: true, asmr: 'none'});
+  const fo = p.final?.opts || recall('render', {gap: 0.4, trim: true, fade: true, asmr: 'none', denoise: 'off'});
   // 再生中・入力中・追加メニューを開いている間は画面を書き換えない（自動更新のときだけ）
   const playing = [...document.querySelectorAll('audio')].some(a => !a.paused);
   const editing = app.contains(document.activeElement) && /^(TEXTAREA|INPUT|SELECT)$/.test(document.activeElement.tagName);
@@ -266,6 +266,10 @@ async function viewProject(id, keepScroll) {
           <option value="left" ${fo.asmr==='left'?'selected':''}>左耳から</option>
           <option value="right" ${fo.asmr==='right'?'selected':''}>右耳から</option></select></div>
       </div>
+      <label for="dn">ノイズ除去（背景のサーという音）</label><select id="dn">
+        <option value="off" ${(fo.denoise||'off')==='off'?'selected':''}>なし</option>
+        <option value="weak" ${fo.denoise==='weak'?'selected':''}>弱</option>
+        <option value="strong" ${fo.denoise==='strong'?'selected':''}>強（声が少しこもることがあります）</option></select>
       <label class="check"><input type="checkbox" id="trim" ${fo.trim?'checked':''}> 各段落の頭の無音を詰める</label>
       <label class="check"><input type="checkbox" id="fade" ${fo.fade?'checked':''}> 最後をフェードアウト（切れ対策）</label>
       <button class="primary" id="render" ${allSelected ? '' : 'disabled'} style="width:100%;margin-top:6px">1 本にする</button>
@@ -333,7 +337,7 @@ function bindProject(p) {
   app.querySelectorAll('audio').forEach(a => a.addEventListener('play', () =>
     app.querySelectorAll('audio').forEach(o => o !== a && o.pause())));
   $('#render').onclick = async () => {
-    const opts = {gap: +$('#gap').value, trim: $('#trim').checked, fade: $('#fade').checked, asmr: $('#asmr').value};
+    const opts = {gap: +$('#gap').value, trim: $('#trim').checked, fade: $('#fade').checked, asmr: $('#asmr').value, denoise: $('#dn').value};
     remember('render', opts);
     $('#render').disabled = true; $('#render').textContent = '作成中…';
     try { await api(`/api/projects/${p.id}/render`, {method:'POST', body: opts}); toast('完成品を作りました');
