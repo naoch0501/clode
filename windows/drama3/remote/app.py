@@ -48,7 +48,7 @@ DATA_DIR = Path(os.environ.get("DRAMA3_REMOTE_DATA") or (REMOTE_DIR / "data"))
 VOICES_DIR = DRAMA3_DIR / "voices"
 STATIC_DIR = REMOTE_DIR / "static"
 PORT = int(os.environ.get("DRAMA3_REMOTE_PORT", "8765"))
-SERVE_PORT = int(os.environ.get("DRAMA3_SERVE_PORT", "18080"))
+SERVE_PORT_ENV = os.environ.get("DRAMA3_SERVE_PORT")  # 未指定なら空いているポートを自動で選ぶ
 ENGINE_MODE = os.environ.get("DRAMA3_ENGINE", "auto").lower()
 
 DATA_DIR.mkdir(parents=True, exist_ok=True)
@@ -173,6 +173,80 @@ class EngineError(Exception):
     pass
 
 
+class EngineDown(EngineError):
+    """エンジン（speech serve）が止まっている・再起動中。テイクは失敗にせず待ちに戻す。"""
+
+
+def free_port() -> int:
+    with closing(socket.socket(socket.AF_INET, socket.SOCK_STREAM)) as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+_JOB = None
+
+
+def kill_with_parent(proc: subprocess.Popen) -> None:
+    """Windows: 子プロセスを Job Object に入れ、Python がどう終わっても（× で閉じる・強制終了）一緒に終了させる。"""
+    global _JOB
+    if os.name != "nt":
+        return
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        k32.CreateJobObjectW.restype = wintypes.HANDLE
+        k32.OpenProcess.restype = wintypes.HANDLE
+        if _JOB is None:
+            job = k32.CreateJobObjectW(None, None)
+
+            class IO_COUNTERS(ctypes.Structure):
+                _fields_ = [(n, ctypes.c_ulonglong) for n in
+                            ("ReadOperationCount", "WriteOperationCount", "OtherOperationCount",
+                             "ReadTransferCount", "WriteTransferCount", "OtherTransferCount")]
+
+            class BASIC(ctypes.Structure):
+                _fields_ = [("PerProcessUserTimeLimit", ctypes.c_longlong), ("PerJobUserTimeLimit", ctypes.c_longlong),
+                            ("LimitFlags", wintypes.DWORD), ("MinimumWorkingSetSize", ctypes.c_size_t),
+                            ("MaximumWorkingSetSize", ctypes.c_size_t), ("ActiveProcessLimit", wintypes.DWORD),
+                            ("Affinity", ctypes.c_size_t), ("PriorityClass", wintypes.DWORD),
+                            ("SchedulingClass", wintypes.DWORD)]
+
+            class EXTENDED(ctypes.Structure):
+                _fields_ = [("BasicLimitInformation", BASIC), ("IoInfo", IO_COUNTERS),
+                            ("ProcessMemoryLimit", ctypes.c_size_t), ("JobMemoryLimit", ctypes.c_size_t),
+                            ("PeakProcessMemoryUsed", ctypes.c_size_t), ("PeakJobMemoryUsed", ctypes.c_size_t)]
+
+            info = EXTENDED()
+            info.BasicLimitInformation.LimitFlags = 0x2000  # JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+            if not k32.SetInformationJobObject(job, 9, ctypes.byref(info), ctypes.sizeof(info)):
+                return
+            _JOB = job
+        h = k32.OpenProcess(0x0001 | 0x0100, False, proc.pid)  # PROCESS_TERMINATE | PROCESS_SET_QUOTA
+        if h:
+            k32.AssignProcessToJobObject(_JOB, h)
+            k32.CloseHandle(h)
+    except Exception:
+        pass
+
+
+def kill_orphan_serves() -> None:
+    """Windows: 前回の Python が強制終了されて残った speech serve（モデルを抱えたまま）を終了する。"""
+    if os.name != "nt":
+        return
+    ps = ("Get-CimInstance Win32_Process -Filter \"Name='speech.exe'\" | "
+          "Where-Object { $_.CommandLine -like '* serve *' } | "
+          "ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue; $_.ProcessId }")
+    try:
+        r = subprocess.run(["powershell", "-NoProfile", "-Command", ps], capture_output=True, text=True,
+                           timeout=30, creationflags=_NO_WINDOW)
+        if r.stdout.strip():
+            print(f"前回残っていた speech serve を終了しました (PID {' '.join(r.stdout.split())})", flush=True)
+    except Exception:
+        pass
+
+
 class TtsEngine:
     """1 本ごとに speech tts を起動する（遅いが確実）。"""
 
@@ -206,23 +280,30 @@ class ServeEngine:
     def __init__(self, exe: str, model: str, voices: list[str]):
         self.exe, self.model, self.voices = exe, model, voices
         self.proc: subprocess.Popen | None = None
-        self.url = f"http://127.0.0.1:{SERVE_PORT}"
+        self.port = int(SERVE_PORT_ENV) if SERVE_PORT_ENV else free_port()
+        self.url = f"http://127.0.0.1:{self.port}"
 
     def start(self, on_progress) -> None:
-        args = [self.exe, "serve", self.model, "--host", "127.0.0.1", "--port", str(SERVE_PORT)]
+        args = [self.exe, "serve", self.model, "--host", "127.0.0.1", "--port", str(self.port)]
         for v in self.voices:
             args += ["--add-voice", f"{v}={voice_path(v)}"]
         log = open(SERVE_LOG, "a", encoding="utf-8", errors="replace")
         log.write(f"\n===== {datetime.now():%Y-%m-%d %H:%M:%S}  {' '.join(args)}\n")
         log.flush()
         self.proc = subprocess.Popen(args, stdout=log, stderr=subprocess.STDOUT, creationflags=_NO_WINDOW)
+        kill_with_parent(self.proc)
         t0 = time.time()
         while True:
             if self.proc.poll() is not None:
                 raise EngineError(f"speech serve が終了しました (exit {self.proc.returncode})。{tail(SERVE_LOG)}")
             try:
-                with socket.create_connection(("127.0.0.1", SERVE_PORT), timeout=1):
-                    return
+                with socket.create_connection(("127.0.0.1", self.port), timeout=1):
+                    pass
+                # 繋がった相手が自分の起動したプロセスか確かめる（別のプロセスがポートを使っている場合の誤判定防止）
+                time.sleep(1)
+                if self.proc.poll() is not None:
+                    raise EngineError(f"speech serve が終了しました (exit {self.proc.returncode})。{tail(SERVE_LOG)}")
+                return
             except OSError:
                 pass
             if time.time() - t0 > 900:
@@ -244,8 +325,10 @@ class ServeEngine:
                 stop = r.headers.get("X-Speech-Stop")
         except urllib.error.HTTPError as e:
             raise EngineError(f"HTTP {e.code}: {e.read().decode('utf-8', 'replace')[:800]}")
-        except urllib.error.URLError as e:
-            raise EngineError(f"speech serve に接続できません: {e.reason}")
+        except (urllib.error.URLError, ConnectionError, OSError) as e:
+            if not self.alive():
+                raise EngineDown(f"生成中に speech serve が終了しました (exit {self.proc.returncode})。{tail(SERVE_LOG)}")
+            raise EngineError(f"speech serve との通信に失敗しました: {getattr(e, 'reason', e)}")
         out.write_bytes(data)
         return {"stop": stop}
 
@@ -355,11 +438,20 @@ class EngineManager:
     def synth(self, *a, **kw):
         eng = self.engine
         if eng is None:
-            raise EngineError("エンジンが準備できていません")
+            raise EngineDown("エンジンが準備できていません")
         if isinstance(eng, ServeEngine) and not eng.alive():
-            self.restart()
-            raise EngineError("speech serve が止まっていたので再起動しています")
-        return eng.synth(*a, **kw)
+            self._down(eng)
+            raise EngineDown("speech serve が止まっていたので再起動しています")
+        try:
+            return eng.synth(*a, **kw)
+        except EngineDown:
+            self._down(eng)
+            raise
+
+    def _down(self, eng):
+        reason = tail(SERVE_LOG, 3)
+        self.restart()
+        self.message = f"speech serve が終了したため再起動中…（ログ: {reason}）" if reason else "speech serve を再起動中…"
 
     def stop(self):
         if self.engine:
@@ -414,6 +506,7 @@ def project_dir(pid: int) -> Path:
 # --- ワーカー（1 本ずつ生成） ---------------------------------------------------------
 WORK_EVENT = threading.Event()
 CURRENT = {"take_id": None}
+CRASHES: dict[int, int] = {}
 
 
 def worker_loop():
@@ -443,6 +536,18 @@ def worker_loop():
                     "UPDATE takes SET status='done', path=?, duration=?, stop=?, suspect=?, finished=? WHERE id=?",
                     (str(out), info["duration"], res.get("stop"), sus, now(), row["id"]))
                 con.commit()
+        except EngineDown as e:
+            # エンジンの再起動待ち: 失敗にせず待ちに戻す。同じテイクで何度も落ちる場合だけ失敗にする
+            n = CRASHES[row["id"]] = CRASHES.get(row["id"], 0) + 1
+            with DB_LOCK, closing(db()) as con:
+                if n <= 2:
+                    con.execute("UPDATE takes SET status='queued', error=NULL WHERE id=?", (row["id"],))
+                else:
+                    con.execute("UPDATE takes SET status='failed', error=?, finished=? WHERE id=?",
+                                (f"このテイクの生成中に speech serve が {n} 回終了しました（メモリ不足の可能性）。{e}",
+                                 now(), row["id"]))
+                con.commit()
+            time.sleep(3)
         except Exception as e:
             msg = str(e) if isinstance(e, EngineError) else traceback.format_exc()[-800:]
             with DB_LOCK, closing(db()) as con:
@@ -815,6 +920,7 @@ def main():
     for name in ("asyncio", "uvicorn.error"):
         logging.getLogger(name).addFilter(_DropClientResets())
     init_db()
+    kill_orphan_serves()
     if os.name == "nt":
         # サーバーが動いている間は PC をスリープさせない（画面は消えてもよい）
         try:

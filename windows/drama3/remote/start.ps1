@@ -83,6 +83,14 @@ if (-not $SkipFirewall -and -not (Get-NetFirewallRule -DisplayName $ruleName -Er
   }
 }
 
+# --- 前回の残り（強制終了したときに残った speech serve）を止める --------------------------
+$orphans = @(Get-CimInstance Win32_Process -Filter "Name='speech.exe'" -ErrorAction SilentlyContinue |
+  Where-Object { $_.CommandLine -like '* serve *' })
+foreach ($o in $orphans) {
+  Stop-Process -Id $o.ProcessId -Force -ErrorAction SilentlyContinue
+  Write-Host "==> 前回残っていた speech serve を終了しました (PID $($o.ProcessId))"
+}
+
 # --- 起動 -----------------------------------------------------------------------
 Write-Host "==> Drama-3 Remote を起動します（初回はモデルの読み込みに数分かかります）"
 & $Py (Join-Path $Here 'app.py')

@@ -13,6 +13,8 @@ foreach ($p in @($Port, $ServePort)) {
     Stop-Process -Id $_.OwningProcess -Force -ErrorAction SilentlyContinue; $n++
   }
 }
-# 1 本ずつ起動するモードの speech tts が残っていれば止める
-Get-Process speech -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+# speech serve（モデル常駐、ポートは自動で選ばれる）と、1 本ずつ起動するモードの speech tts を止める
+Get-Process speech -ErrorAction SilentlyContinue | ForEach-Object {
+  Stop-Process -Id $_.Id -Force -ErrorAction SilentlyContinue; $n++
+}
 if ($n -gt 0) { Write-Host "止めました。" } else { Write-Host "動いているサーバーはありませんでした。" }
