@@ -764,6 +764,11 @@ def final_audio(pid: int, dl: int = 0):
 def local_urls() -> list[str]:
     urls = []
     ts = shutil.which("tailscale")
+    if not ts:
+        for base in (os.environ.get("ProgramFiles"), os.environ.get("ProgramFiles(x86)")):
+            if base and (Path(base) / "Tailscale" / "tailscale.exe").exists():
+                ts = str(Path(base) / "Tailscale" / "tailscale.exe")
+                break
     if ts:
         try:
             r = subprocess.run([ts, "ip", "-4"], capture_output=True, text=True, timeout=5,
