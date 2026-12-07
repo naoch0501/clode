@@ -23,12 +23,24 @@ $Port = if ($env:DRAMA3_REMOTE_PORT) { [int]$env:DRAMA3_REMOTE_PORT } else { 876
 
 # --- Python ---------------------------------------------------------------------
 function Find-Python {
-  # Microsoft Store の「python」ダミーを避けるため、実際に動くか確かめる
-  foreach ($c in @(@('py', '-3'), @('python'))) {
+  # 環境変数 DRAMA3_PYTHON で python.exe を直接指定できる
+  # Microsoft Store の「python」ダミーは実行すると失敗するので、実際にバージョンを取れるかで判断する
+  # （Store 版の本物の Python も WindowsApps にあるので、場所では判断しない）
+  $cands = @()
+  if ($env:DRAMA3_PYTHON) { $cands += ,@($env:DRAMA3_PYTHON) }
+  $cands += ,@('py', '-3')
+  $cands += ,@('python')
+  $cands += ,@('python3')
+  foreach ($c in $cands) {
     $cmd = Get-Command $c[0] -ErrorAction SilentlyContinue
-    if (-not $cmd -or $cmd.Source -like '*WindowsApps*') { continue }
-    $ver = & $c[0] @($c[1..9] | Where-Object { $_ }) -c "import sys; print('%d.%d' % sys.version_info[:2])" 2>$null
-    if ($LASTEXITCODE -eq 0 -and $ver -match '^3\.(\d+)$' -and [int]$Matches[1] -ge 10) { return ,$c }
+    if (-not $cmd) { continue }
+    # PowerShell 5.1 は ErrorActionPreference=Stop だと stderr 出力で止まるので、ここだけ緩める
+    $ErrorActionPreference = 'Continue'
+    $ver = $null
+    try { $ver = (& $c[0] @($c[1..9] | Where-Object { $_ }) -c "import sys; print('%d.%d' % sys.version_info[:2])" 2>$null) } catch {}
+    $ok = ($LASTEXITCODE -eq 0) -and ("$ver".Trim() -match '^3\.(\d+)$') -and ([int]$Matches[1] -ge 10)
+    $ErrorActionPreference = 'Stop'
+    if ($ok) { Write-Host "==> Python $("$ver".Trim()) を使います: $($cmd.Source)"; return ,$c }
   }
   return $null
 }
