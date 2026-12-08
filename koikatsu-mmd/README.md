@@ -6,7 +6,8 @@
 ## 最短手順（3 ステップ）
 
 1. **準備（最初の 1 回だけ）** — BepInEx 環境と VMD 再生プラグインを入れる → [docs/setup.md](docs/setup.md)
-2. **VMD を取り込む** — 配布 zip を展開したフォルダ（または VMD・音源ファイル）を
+2. **VMD を取り込む** — 初回は `tools/vmd_drop.bat` をダブルクリックしてコイカツ！の場所を設定（[詳しく](docs/setup.md#3-補助ツールの設定自動最初の-1-回だけ)）。
+   以降は、配布 zip を展開したフォルダ（または VMD・音源ファイル）を
    [`tools/vmd_drop.bat`](tools/vmd_drop.bat) にドラッグ＆ドロップ
    - モーション / カメラ / 表情 / 音源を自動で判別し、長さを表示
    - 曲ごとのフォルダに **半角英数字のファイル名** でまとめてコピー（文字化け対策）
@@ -31,6 +32,7 @@ koikatsu-mmd/
 Windows に Python 3.9 以上が入っていれば動きます（追加インストール不要）。
 
 ```bash
+python tools/vmd_tool.py setup                    # コイカツ！の場所を設定（初回）
 python tools/vmd_tool.py info  "ダンス.vmd"        # 種別・長さ・キー数・指/足IK/表情の有無
 python tools/vmd_tool.py scan  "展開したフォルダ"    # フォルダ内の VMD と音源を一覧
 python tools/vmd_tool.py import "展開したフォルダ" --name MyDance   # 曲ごとにまとめてコピー

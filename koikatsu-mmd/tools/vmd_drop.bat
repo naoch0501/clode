@@ -5,14 +5,22 @@ chcp 65001 > nul
 setlocal
 set "HERE=%~dp0"
 
-if "%~1"=="" (
-  echo VMD や音源ファイルを、この vmd_drop.bat のアイコンにドラッグ＆ドロップしてください。
-  pause
-  exit /b 1
-)
-
 where py > nul 2>&1
 if %errorlevel%==0 (set "PY=py -3") else (set "PY=python")
+
+rem 初回だけ: コイカツ！の場所を聞いて config.ini を作る
+if not exist "%HERE%config.ini" (
+  echo ---- 初回設定 ----
+  %PY% "%HERE%vmd_tool.py" setup
+  if errorlevel 1 ( pause & exit /b 1 )
+  echo.
+)
+
+if "%~1"=="" (
+  echo VMD や音源ファイル（またはフォルダ）を、この vmd_drop.bat のアイコンにドラッグ＆ドロップしてください。
+  pause
+  exit /b 0
+)
 
 echo ---- 中身の確認 ----
 for %%F in (%*) do (

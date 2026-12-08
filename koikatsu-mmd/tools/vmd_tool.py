@@ -2,6 +2,7 @@
 """コイカツ！スタジオ用 VMD 確認・整理ツール（標準ライブラリのみ）
 
 使い方:
+  python vmd_tool.py setup                         コイカツ！の場所を設定
   python vmd_tool.py info  <ファイル.vmd>          VMD の中身を表示
   python vmd_tool.py scan  <フォルダ>              フォルダ内の VMD を一覧
   python vmd_tool.py import <ファイル...> [--name 曲名] [--dest フォルダ] [--yes]
@@ -274,6 +275,58 @@ def resolve_dest(cfg: configparser.ConfigParser, override: str | None) -> Path:
     return Path(game) / sub
 
 
+COMMON_GAME_DIRS = [
+    r"C:\illusion\Koikatu",
+    r"D:\illusion\Koikatu",
+    r"C:\Program Files (x86)\Steam\steamapps\common\Koikatsu Party",
+    r"D:\SteamLibrary\steamapps\common\Koikatsu Party",
+    r"C:\Koikatu",
+    r"D:\Koikatu",
+]
+
+
+def _is_game_dir(p: Path) -> bool:
+    return (p / "CharaStudio.exe").exists()
+
+
+def cmd_setup(args: argparse.Namespace) -> int:
+    """コイカツ！の場所を聞いて config.ini を作る。"""
+    cfg_path = Path(__file__).resolve().parent / "config.ini"
+    found = next((Path(d) for d in COMMON_GAME_DIRS if _is_game_dir(Path(d))), None)
+    game: Path | None = None
+    if found:
+        print(f"コイカツ！が見つかりました: {found}")
+        if ask("ここを使いますか？", False):
+            game = found
+    while game is None:
+        print()
+        print("コイカツ！のフォルダ（CharaStudio.exe が入っているフォルダ）を、")
+        print("この黒い画面にドラッグ＆ドロップして Enter を押してください。")
+        try:
+            raw = input("> ").strip().strip('"')
+        except EOFError:
+            return 1
+        if not raw:
+            continue
+        cand = Path(raw)
+        if cand.is_file():
+            cand = cand.parent
+        if _is_game_dir(cand):
+            game = cand
+        else:
+            print(f"⚠ {cand} に CharaStudio.exe がありません。もう一度お願いします。")
+    vmd_dir = "UserData/VMD"
+    cfg = configparser.ConfigParser()
+    cfg["koikatsu"] = {"game_dir": str(game), "vmd_dir": vmd_dir, "ascii_filenames": "true"}
+    with cfg_path.open("w", encoding="utf-8") as f:
+        cfg.write(f)
+    (game / vmd_dir).mkdir(parents=True, exist_ok=True)
+    print()
+    print(f"設定しました。VMD はこれから {game / vmd_dir} にまとめられます。")
+    print(f"（変更したいときは {cfg_path} を削除して、もう一度 vmd_drop.bat を起動）")
+    return 0
+
+
 def _inside(path: Path, folder: Path) -> bool:
     try:
         path.resolve().relative_to(folder.resolve())
@@ -381,6 +434,9 @@ def main(argv: list[str] | None = None) -> int:
             pass
     ap = argparse.ArgumentParser(description="コイカツ！スタジオ用 VMD 確認・整理ツール")
     sub = ap.add_subparsers(dest="cmd", required=True)
+
+    p = sub.add_parser("setup", help="コイカツ！の場所を設定（config.ini を作成）")
+    p.set_defaults(func=cmd_setup)
 
     p = sub.add_parser("info", help="VMD の中身を表示")
     p.add_argument("files", nargs="+")
