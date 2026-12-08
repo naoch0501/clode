@@ -181,7 +181,13 @@ details.paste select { max-width: 100%; min-width: 0; padding: 5px 8px; border: 
 .recent h3 { font-size: 13px; color: var(--sub); font-weight: 600; word-break: break-all; }
 .lightbox { position: fixed; inset: 0; background: rgba(0,0,0,.85); display: none; align-items: center; justify-content: center; flex-direction: column; gap: 10px; z-index: 20; padding: calc(16px + env(safe-area-inset-top)) 16px calc(16px + env(safe-area-inset-bottom)); }
 .lightbox.open { display: flex; }
-.lightbox img { max-width: 100%; max-height: 80vh; border-radius: 8px; }
+.lightbox img { max-width: 100%; max-height: 80vh; border-radius: 8px; touch-action: pan-y pinch-zoom; }
+.lightbox .lbwrap { position: relative; max-width: 100%; display: flex; justify-content: center; }
+.lightbox .lbnav { position: absolute; top: 50%; transform: translateY(-50%); width: 40px; height: 40px; border-radius: 50%; border: 0; background: rgba(0,0,0,.45); color: #fff; font-size: 26px; line-height: 40px; padding: 0; cursor: pointer; }
+.lightbox .lbnav:disabled { opacity: .2; cursor: default; }
+.lightbox #lbPrev { left: 4px; } .lightbox #lbNext { right: 4px; }
+.lightbox #lbPos:empty { display: none; }
+.lightbox .bar .btn:not(.primary) { color: var(--ink); }
 .lightbox .bar { display: flex; gap: 8px; align-items: center; color: #fff; flex-wrap: wrap; justify-content: center; }
 .editor { position: fixed; inset: 0; background: rgba(0,0,0,.55); display: none; z-index: 25; padding: 16px; }
 .editor.open { display: flex; align-items: center; justify-content: center; }
@@ -635,8 +641,8 @@ details.paste select { max-width: 100%; min-width: 0; padding: 5px 8px; border: 
   </div>
 </div>
 <div class="lightbox" id="lightbox">
-  <img alt="">
-  <div class="bar"><span id="lbSeed"></span><button class="btn" id="lbStar">★ 見本にする</button><button class="btn" id="lbUse">このシードで描き直す</button><button class="btn primary" id="lbHires">高解像度で描き直す</button><button class="btn" id="lbClose">閉じる</button></div>
+  <div class="lbwrap"><img alt=""><button class="lbnav" id="lbPrev" aria-label="前の絵">‹</button><button class="lbnav" id="lbNext" aria-label="次の絵">›</button></div>
+  <div class="bar"><span id="lbPos"></span><span id="lbSeed"></span><button class="btn" id="lbStar">★ 見本にする</button><button class="btn" id="lbUse">このシードで描き直す</button><button class="btn primary" id="lbHires">高解像度で描き直す</button><button class="btn" id="lbClose">閉じる</button></div>
 </div>
 <div class="toast" id="toast"></div>
 
@@ -1486,12 +1492,12 @@ function showImages(list, container) {
   if (list.length < shown || (shown && container.children[0].dataset.rel !== list[0])) container.innerHTML = "";
   for (const rel of list.slice(container.children.length)) {
     const f = document.createElement("figure"); f.dataset.rel = rel;
-    const seed = (rel.split("/").pop().match(/^(\d+)_/) || [])[1] || "";
+    const seed = seedOf(rel);
     f.innerHTML = `<img loading="lazy" alt=""><figcaption></figcaption>`;
     f.querySelector("img").src = outPath(rel);
     f.classList.toggle("star", SAMPLES.has(rel));
     f.querySelector("figcaption").textContent = seed ? "seed " + seed : rel.split("/").pop();
-    f.onclick = () => openLightbox(rel, seed);
+    f.onclick = () => openLightbox(rel, seed, f);
     container.appendChild(f);
   }
 }
@@ -1764,8 +1770,22 @@ async function hiresRedo(rel, seed) {
   if (!confirm(`seed ${seed} を高解像度(${$("#hires").value} 倍)で 1 枚描き直しますか？`)) return;
   generate();
 }
-function openLightbox(rel, seed) {
+const seedOf = rel => (rel.split("/").pop().match(/^(\d+)_/) || [])[1] || "";
+const LB = { fig: null, x: 0, y: 0, multi: false, swiped: false };
+// 同じ並び(fig の親)の figure。fig が並びから外れていれば空
+const lbFigs = () => LB.fig && LB.fig.isConnected ? $$("figure[data-rel]", LB.fig.parentElement) : [];
+function lbStep(d) {
+  const figs = lbFigs(), next = figs[figs.indexOf(LB.fig) + d];
+  if (next) openLightbox(next.dataset.rel, seedOf(next.dataset.rel), next);
+}
+function openLightbox(rel, seed, fig) {
   const lb = $("#lightbox"); $("img", lb).src = "/out/" + rel.split("/").map(encodeURIComponent).join("/");
+  LB.fig = fig || null;
+  const figs = lbFigs(), i = figs.indexOf(LB.fig);
+  $("#lbPos").textContent = figs.length > 1 && i >= 0 ? `${i + 1} / ${figs.length}` : "";
+  $("#lbPrev").hidden = $("#lbNext").hidden = !(figs.length > 1 && i >= 0);
+  $("#lbPrev").disabled = i <= 0; $("#lbNext").disabled = i < 0 || i >= figs.length - 1;
+  if (i >= 0 && figs[i + 1]) new Image().src = outPath(figs[i + 1].dataset.rel);   // 次の絵を先に読む
   $("#lbSeed").textContent = seed ? "seed " + seed : ""; $("#lbUse").hidden = !seed;
   $("#lbStar").textContent = SAMPLES.has(rel) ? "★ 見本から外す" : "☆ 見本にする";
   $("#lbStar").onclick = () => toggleSample(rel);
@@ -2062,7 +2082,32 @@ async function init() {
   $("#edClose").onclick = closeEditor; $("#edText").addEventListener("input", () => { edDirty = true; });
   $("#copy").onclick = copyCommand; $("#generate").onclick = generate; $("#stop").onclick = stopJob;
   $("#lbClose").onclick = () => $("#lightbox").classList.remove("open");
-  $("#lightbox").addEventListener("click", ev => { if (ev.target.id === "lightbox") ev.currentTarget.classList.remove("open"); });
+  $("#lightbox").addEventListener("click", ev => {
+    if (LB.swiped) { LB.swiped = false; return; }   // スワイプのあとの click では閉じない
+    if (ev.target.id === "lightbox") ev.currentTarget.classList.remove("open");
+  });
+  // 左右にスワイプで前後の絵へ(2 本指のピンチでは移らない)
+  $("#lbPrev").onclick = () => lbStep(-1);
+  $("#lbNext").onclick = () => lbStep(1);
+  $("#lightbox").addEventListener("touchstart", ev => {
+    LB.multi = ev.touches.length > 1; LB.swiped = false;
+    if (!LB.multi) { LB.x = ev.touches[0].clientX; LB.y = ev.touches[0].clientY; }
+  }, { passive: true });
+  $("#lightbox").addEventListener("touchmove", ev => { if (ev.touches.length > 1) LB.multi = true; }, { passive: true });
+  $("#lightbox").addEventListener("touchend", ev => {
+    if (LB.multi || ev.touches.length) return;
+    const t = ev.changedTouches[0], dx = t.clientX - LB.x, dy = t.clientY - LB.y;
+    if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy)) {
+      LB.swiped = true; setTimeout(() => { LB.swiped = false; }, 400);
+      lbStep(dx < 0 ? 1 : -1);
+    }
+  });
+  document.addEventListener("keydown", ev => {
+    if (!$("#lightbox").classList.contains("open") || /INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName || "")) return;
+    if (ev.key === "ArrowRight") lbStep(1);
+    else if (ev.key === "ArrowLeft") lbStep(-1);
+    else if (ev.key === "Escape") $("#lightbox").classList.remove("open");
+  });
 }
 init();
 </script>
