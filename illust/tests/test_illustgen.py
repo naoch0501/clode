@@ -572,6 +572,25 @@ def ui_root(tmp_path):
     return root
 
 
+def test_avoid_own_outfit(tmp_path):
+    """服を替えたとき普段の服をネガティブへ。ただし髪・appearance・着る服・シーンのタグは入れない。"""
+    from illustgen import ui
+    root = tmp_path / "r"
+    write_char(root / "characters/ema", reference_images=[], hair="long hair", appearance="1girl, adult woman, red hair",
+               outfit="long hair, flower hairpin, (choker:1.1), dress, red hair, sneakers",
+               hairstyles={"bob": "bob cut, hair clip"}, outfits={"tsuna": "hooded jacket, sneakers"})
+    def neg(**st):
+        args = ui.build_args({"character": "ema", "scene": "smile", **st}, root)
+        return dict(zip(args, args[1:])).get("--negative", "")
+    assert neg(outfit_mode="preset", outfit_preset="tsuna") == "flower hairpin, choker, dress"
+    assert neg(outfit_mode="preset", outfit_preset="tsuna", scene="smile, (choker:1.2)") == "flower hairpin, dress"
+    assert neg(outfit_mode="preset", outfit_preset="tsuna", hairstyle="bob") == "long hair, flower hairpin, choker, dress"
+    assert neg(outfit_mode="nude") == "flower hairpin, choker, dress, sneakers"
+    assert neg(outfit_mode="custom", outfit="hoodie, dress") == "flower hairpin, choker, sneakers"
+    assert neg(outfit_mode="preset", outfit_preset="tsuna", avoid_own_outfit=False) == ""
+    assert neg() == ""
+
+
 def test_outfit_off(tmp_path):
     """服のタグを1つずつ外す: 残りを --outfit で渡し、外したタグはネガティブへ。"""
     from illustgen import ui

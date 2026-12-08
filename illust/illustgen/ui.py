@@ -59,6 +59,7 @@ def list_characters(root: Path = ROOT) -> list[dict]:
                 "name": c.name, "lora": c.lora, "style": Path(c.style).name if c.style else "",
                 "style_strength": c.style_strength, "cfg": c.cfg, "outfit": c.outfit,
                 "hairstyles": list(c.hairstyles), "outfits": c.outfits,
+                "hair": c.hair, "appearance": c.appearance, "hairstyle_tags": dict(c.hairstyles),
             })
         except (ConfigFileError, safety.SafetyError, OSError, ValueError) as e:
             item["error"] = str(e)
@@ -939,7 +940,9 @@ def build_args(state: dict, root: Path = ROOT, cid: str | None = None, main: boo
         # 服を替えたときは、そのキャラの普段の服が混ざらないようにネガティブに入れる
         worn = join_tags(state.get("outfit")) if mode == "custom" else \
             str((char.get("outfits") or {}).get(state.get("outfit_preset"), "")) if mode == "preset" else ""
-        keep = {_plain(t) for t in worn.split(",")}
+        # 着る服・シーンに入れたタグ・キャラの髪(選んだ髪型)・appearance のタグは入れない
+        hair_tags = (char.get("hairstyle_tags") or {}).get(hair, "") if hair else str(char.get("hair") or "")
+        keep = {_plain(t) for t in ",".join((worn, hair_tags, str(char.get("appearance") or ""))).split(",")} | in_scene
         have = {_plain(t) for t in negative.split(",")}
         own = [_plain(t) for t in str(char["outfit"]).split(",")]
         own = [t for t in own if t and t not in keep and t not in have]
