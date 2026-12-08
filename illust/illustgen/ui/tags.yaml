@@ -223,6 +223,27 @@ categories:
       - {ja: やわらかい光, tag: soft lighting}
       - {ja: 自然な色, tag: natural colors}
       - {ja: パステルカラー, tag: pastel colors}
+  - id: panties_aside
+    ja: パンツずらし
+    tags:
+      - {ja: パンツをずらす, tag: panties aside, w: 1.3}
+      - {ja: 自分でずらす, tag: pulling own panties aside, w: 1.1}
+      - {ja: 服をずらす, tag: clothing aside, w: 1.1}
+      - {ja: パンツ, tag: panties}
+      - {ja: まんこ, tag: pussy}
+      - {ja: ビラビラ, tag: labia, w: 1.2}
+      - {ja: 無修正, tag: uncensored, w: 1.2}
+      - {ja: 脚を開く, tag: spread legs}
+      - {ja: ノーパンにしない, tag: no panties, w: 1.2, neg: true}
+      - {ja: パンツを脱がない, tag: panties removed, w: 1.2, neg: true}
+      - {ja: パンツを下ろさない, tag: panty pull, w: 1.2, neg: true}
+      - {ja: 脚にかけない, tag: panties around leg, neg: true}
+      - {ja: 片脚にかけない, tag: panties around one leg, neg: true}
+      - {ja: 下半身裸にしない, tag: bottomless, w: 1.2, neg: true}
+      - {ja: モザイクなし, tag: censored, w: 1.3, neg: true}
+      - {ja: モザイクを入れない, tag: mosaic censoring, neg: true}
+      - {ja: 修正線を入れない, tag: bar censor, neg: true}
+      - {ja: 一本線にしない, tag: cleft of venus, w: 1.2, neg: true}
   - id: negative
     ja: よく使うネガティブ
     zone: negative

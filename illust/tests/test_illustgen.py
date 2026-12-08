@@ -1274,3 +1274,13 @@ def test_mytags_neg_in_positive_category(tmp_path):
     ui.mytags_op(p, {"op": "edit", "cat": cid, "key": "cleft of venus", "tag": "cleft of venus", "w": 1.2})
     cat = next(c for c in ui.merged_categories(ui.load_tags(), ui.load_my_tags(p))["categories"] if c["id"] == cid)
     assert not cat["tags"][1].get("neg")          # 直すときに外せる
+
+
+def test_builtin_panties_aside_category():
+    """組み込みの「パンツずらし」: ポジティブとネガティブ用のタグが1つのカテゴリにある"""
+    from illustgen import ui
+    cat = next(c for c in ui.merged_categories(ui.load_tags(), ui.load_my_tags(None))["categories"] if c["id"] == "panties_aside")
+    pos = [t["tag"] for t in cat["tags"] if not t.get("neg")]
+    neg = [t["tag"] for t in cat["tags"] if t.get("neg")]
+    assert "panties aside" in pos and len(neg) == 10 and "panty pull" in neg
+    ui.safety.check_prompt(", ".join(pos), "パンツずらし")
