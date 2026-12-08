@@ -18,3 +18,7 @@ refs/
 models/
 
 __pycache__/
+
+# コイカツ VMD ツールの個人設定・出力
+koikatsu-mmd/tools/config.ini
+koikatsu-mmd/tools/out/
