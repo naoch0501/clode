@@ -400,6 +400,10 @@ BODY_SLIDERS = [
      "right": {"ja": "生えている", "pos": [{"t": "female pubic hair"}, {"t": "sparse pubic hair", "max": 0.8, "fixed": 1.1},
                                        {"t": "excessive pubic hair", "min": 1.3, "add": -0.1}],
                "neg": [{"t": "shaved pussy"}, {"t": "sparse pubic hair", "min": 1.3}]}},
+    {"id": "labia", "ja": "まんこの形",
+     "left": {"ja": "一本線", "pos": [{"t": "cleft of venus"}], "neg": [{"t": "labia", "w": True}]},
+     "right": {"ja": "ビラビラ", "pos": [{"t": "labia"}, {"t": "detailed pussy", "fixed": 1.1}],
+               "neg": [{"t": "cleft of venus", "w": True}]}},
 ]
 
 
