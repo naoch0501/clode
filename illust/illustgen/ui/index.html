@@ -224,7 +224,8 @@ details.paste select { max-width: 100%; min-width: 0; padding: 5px 8px; border: 
 .trmark { display: inline-block; margin-left: 4px; padding: 0 4px; border: 1px solid var(--line); border-radius: 4px; font-size: 9px; color: var(--sub); vertical-align: 1px; }
 .tgadd { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr) 64px; gap: 6px; margin: 8px 0; }
 .tgadd input, #tgDlg input, #tgSearch { min-width: 0; padding: 7px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); font-size: 14px; }
-.tgadd button { grid-column: 1 / -1; }
+.tgadd button, .tgadd .tgneg { grid-column: 1 / -1; }
+.tgneg { font-size: 13px; color: var(--sub); display: flex; align-items: center; gap: 6px; }
 #tgList .it { flex-wrap: wrap; }
 #tgList .it .nm { flex-basis: 60%; }
 .tgcat { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin: 4px 0 8px; font-size: 13px; color: var(--sub); }
@@ -465,12 +466,13 @@ details.paste select { max-width: 100%; min-width: 0; padding: 5px 8px; border: 
       <input type="text" id="tgJa" maxlength="40" placeholder="日本語の名前">
       <input type="text" id="tgTag" placeholder="タグ(英語)">
       <input type="number" id="tgW" step="0.1" min="0.1" max="2" placeholder="強さ" title="強さ(空なら 1)">
+      <label class="tgneg" id="tgNegBox"><input type="checkbox" id="tgNeg"> ネガティブ欄に入れる(同じ目的のポジティブと一緒にまとめるとき)</label>
       <button class="btn primary" id="tgAdd">＋ このカテゴリに足す</button>
     </div>
     <details class="paste" id="tgBulkBox">
       <summary>まとめて貼り付け</summary>
-      <textarea id="tgBulk" placeholder="mirror, reflection, (hand over eyes:1.2)&#10;改行区切りでもよい"></textarea>
-      <div class="prow"><button class="btn" id="tgBulkAdd">まとめて足す</button><span class="runs-note">日本語の名前は辞書にあればそれ、なければタグのまま。あとで「直す」で変えられます。</span></div>
+      <textarea id="tgBulk" placeholder="mirror, reflection, (hand over eyes:1.2)&#10;ネガ: bad hands, (blurry:1.2)"></textarea>
+      <div class="prow"><button class="btn" id="tgBulkAdd">まとめて足す</button><span class="runs-note">日本語の名前は辞書にあればそれ、なければタグのまま。あとで「直す」で変えられます。「ネガ:」(または「Negative」の見出し)より後ろのタグは、ネガティブ欄に入るタグとして足します。</span></div>
     </details>
     <div class="err" id="tgErr"></div>
     <input id="tgSearch" type="search" placeholder="このカテゴリからさがす" style="width:100%">
@@ -618,6 +620,7 @@ details.paste select { max-width: 100%; min-width: 0; padding: 5px 8px; border: 
     <input type="text" id="tgDTag">
     <label class="hint" for="tgDW">強さ(置いたときの初めの強さ。1 がふつう)</label>
     <input type="number" id="tgDW" step="0.1" min="0.1" max="2">
+    <label class="tgneg" id="tgDNegBox"><input type="checkbox" id="tgDNeg"> ネガティブ欄に入れる</label>
     <div class="err" id="tgDErr"></div>
     <div class="row">
       <button class="btn primary" id="tgDSave">保存</button>
@@ -707,17 +710,20 @@ function renderTabs() {
   }
 }
 // カテゴリのタグを全部入れる。ネガティブ用 → ネガティブ欄、ほか → シーン欄(服装欄を選んでいて指定の服なら服装欄)
+// 「ネガティブに入れる」印のタグは、ふつうのカテゴリの中でもネガティブ欄へ
+const tagZone = (cat, t) => cat.zone === "negative" || t.neg ? "negative" : cat.zone;
 function addAllTags(cat) {
-  const zone = cat.zone === "negative" ? "negative" : (activeZone === "outfit" && S.outfitMode === "custom" ? "outfit" : "scene");
-  const have = new Set(S[zone].map(c => c.tag.toLowerCase()));
-  let added = 0, skipped = 0;
+  const posZone = activeZone === "outfit" && S.outfitMode === "custom" ? "outfit" : "scene";
+  const where = { scene: "シーン", outfit: "服装", negative: "ネガティブ" };
+  const count = {}; let skipped = 0;
   for (const t of cat.tags) {
-    if (have.has(t.tag.toLowerCase())) { skipped++; continue; }
-    have.add(t.tag.toLowerCase()); S[zone].push({ tag: t.tag, w: t.w || 1 }); added++;
+    const zone = tagZone(cat, t) === "negative" ? "negative" : posZone;
+    if (S[zone].some(c => c.tag.toLowerCase() === t.tag.toLowerCase())) { skipped++; continue; }
+    S[zone].push({ tag: t.tag, w: t.w || 1 }); count[zone] = (count[zone] || 0) + 1;
   }
-  const where = { scene: "シーン", outfit: "服装", negative: "ネガティブ" }[zone];
-  if (!added) { toast("全部もう入っています"); return; }
-  changed(); toast(`「${cat.ja}」を${where}欄に ${added} 個入れました${skipped ? `(${skipped} 個はもう入っていました)` : ""}`);
+  if (!Object.keys(count).length) { toast("全部もう入っています"); return; }
+  const msg = Object.entries(count).map(([z, n]) => `${where[z]}欄に ${n} 個`).join("・");
+  changed(); toast(`「${cat.ja}」を${msg}入れました${skipped ? `(${skipped} 個はもう入っていました)` : ""}`);
 }
 function renderPalette() {
   const pal = $("#palette"); pal.innerHTML = "";
@@ -727,7 +733,9 @@ function renderPalette() {
   if (!q && cats[0] && cats[0].tags.length) {
     const cat = cats[0], b = document.createElement("button");
     b.type = "button"; b.className = "pall" + (cat.zone === "negative" ? " neg" : "");
-    b.textContent = `＋ ${cat.zone === "negative" ? "ネガティブに" : ""}全部入れる(${cat.tags.length} 個)`;
+    const nNeg = cat.zone === "negative" ? 0 : cat.tags.filter(t => t.neg).length;
+    b.textContent = cat.zone === "negative" ? `＋ ネガティブに全部入れる(${cat.tags.length} 個)`
+      : nNeg ? `＋ 全部入れる(シーン ${cat.tags.length - nNeg} 個・ネガティブ ${nNeg} 個)` : `＋ 全部入れる(${cat.tags.length} 個)`;
     b.title = "このカテゴリのタグを全部、欄に入れます(もう入っているものは飛ばします)";
     b.onclick = () => addAllTags(cat);
     pal.appendChild(b);
@@ -735,12 +743,13 @@ function renderPalette() {
   for (const cat of cats) for (const t of cat.tags) {
     if (q && !(t.ja.toLowerCase().includes(q) || t.tag.toLowerCase().includes(q))) continue;
     const el = document.createElement("div");
-    el.className = "pchip" + (cat.zone === "negative" ? " neg" : "");
+    const tz = tagZone(cat, t);
+    el.className = "pchip" + (tz === "negative" ? " neg" : "");
     el.innerHTML = `<span class="ja"></span><span class="en"></span>`;
-    el.querySelector(".ja").textContent = t.ja; el.querySelector(".en").textContent = t.tag;
-    el.title = cat.zone === "negative" ? "タップでネガティブ欄に追加" : "タップで選んでいる欄に追加";
+    el.querySelector(".ja").textContent = (t.neg && cat.zone !== "negative" ? "ネガ: " : "") + t.ja; el.querySelector(".en").textContent = t.tag;
+    el.title = tz === "negative" ? "タップでネガティブ欄に追加" : "タップで選んでいる欄に追加";
     const chip = () => ({ tag: t.tag, w: t.w || 1 });
-    bindDrag(el, { kind: "palette", make: chip, defaultZone: cat.zone, fromPalette: true });
+    bindDrag(el, { kind: "palette", make: chip, defaultZone: tz, fromPalette: true });
     pal.appendChild(el);
   }
   if (!pal.children.length) pal.innerHTML = `<span class="empty" style="color:var(--sub)">見つかりません。組み合わせ欄の入力から、そのまま追加できます。</span>`;
@@ -1901,7 +1910,7 @@ function renderBody() {
 // --- タグ置き場の管理 ---------------------------------------------------------
 function buildDict() {
   JA.clear(); JA_NEG.clear();
-  for (const cat of TAGS.categories) for (const t of cat.tags) (cat.zone === "negative" ? JA_NEG : JA).set(t.tag.toLowerCase(), t.ja);
+  for (const cat of TAGS.categories) for (const t of cat.tags) (tagZone(cat, t) === "negative" ? JA_NEG : JA).set(t.tag.toLowerCase(), t.ja);
 }
 let tgTab = null;
 function applyMyTags(j) {
@@ -1945,6 +1954,7 @@ function renderTagAdmin() {
     }
   }
   $("#tgW").hidden = mine; $("#tgBulkBox").hidden = mine;
+  $("#tgNegBox").hidden = mine || !cat || cat.zone === "negative";
   $("#tgAddBox").style.gridTemplateColumns = mine ? "minmax(0,1fr) minmax(0,1fr)" : "";
   $("#tgAdd").textContent = mine ? "＋ 名前を付ける" : "＋ このカテゴリに足す";
   const q = $("#tgSearch").value.trim().toLowerCase();
@@ -1955,7 +1965,7 @@ function renderTagAdmin() {
     it.innerHTML = `<div class="nm"><b></b><small></small></div><button class="btn" data-a="edit">直す</button><button class="btn" data-a="del"></button>`;
     it.querySelector("b").textContent = t.ja;
     const kind = mine ? "自分の辞書" : t.src === "mine" ? "★ 自分" : t.edited ? "組み込み(直した)" : "組み込み";
-    it.querySelector("small").textContent = `${t.tag}${t.w && Math.abs(t.w - 1) > 1e-6 ? " ×" + t.w : ""}・${kind}`;
+    it.querySelector("small").textContent = `${t.neg && cat.zone !== "negative" ? "ネガ: " : ""}${t.tag}${t.w && Math.abs(t.w - 1) > 1e-6 ? " ×" + t.w : ""}・${kind}`;
     it.querySelector("[data-a=del]").textContent = t.edited ? "元に戻す" : "消す";
     it.querySelector("[data-a=edit]").onclick = () => mine ? openLabel(t.tag) : openTagEdit(cat, t);
     it.querySelector("[data-a=del]").onclick = async () => {
@@ -1982,11 +1992,12 @@ let tgEdit = null;
 function openTagEdit(cat, t) {
   tgEdit = { cat: cat.id, key: t.key };
   $("#tgDJa").value = t.ja; $("#tgDTag").value = t.tag; $("#tgDW").value = t.w || 1; $("#tgDErr").textContent = "";
+  $("#tgDNeg").checked = !!t.neg; $("#tgDNegBox").hidden = cat.zone === "negative";
   $("#tgDlg").classList.add("open");
 }
 async function saveTagEdit() {
   try {
-    applyMyTags(await api("/api/mytags", { op: "edit", ...tgEdit, ja: $("#tgDJa").value, tag: $("#tgDTag").value, w: $("#tgDW").value }));
+    applyMyTags(await api("/api/mytags", { op: "edit", ...tgEdit, ja: $("#tgDJa").value, tag: $("#tgDTag").value, w: $("#tgDW").value, neg: $("#tgDNeg").checked }));
     $("#tgDlg").classList.remove("open"); toast("直しました");
   } catch (e) { $("#tgDErr").textContent = e.message; }
 }
@@ -1997,14 +2008,28 @@ async function addOneTag() {
     if (!ja) { $("#tgErr").textContent = "日本語の名前を入れてください。"; return; }
     $("#lblDlg").dataset.tag = tag; await saveLabel(ja); $("#tgJa").value = $("#tgTag").value = ""; return;
   }
-  const j = await tagOp({ op: "add", cat: tgTab, tags: [{ ja, tag, w: $("#tgW").value }] }, `「${ja || tag}」を足しました`);
-  if (j) { $("#tgJa").value = $("#tgTag").value = $("#tgW").value = ""; }
+  const neg = !$("#tgNegBox").hidden && $("#tgNeg").checked;
+  const j = await tagOp({ op: "add", cat: tgTab, tags: [{ ja, tag, w: $("#tgW").value, neg }] }, `「${ja || tag}」を${neg ? "ネガティブ用に" : ""}足しました`);
+  if (j) { $("#tgJa").value = $("#tgTag").value = $("#tgW").value = ""; $("#tgNeg").checked = false; }
+}
+// 貼り付けを、ポジティブとネガティブに分ける。「ネガ:」「Negative」の見出しより後ろはネガティブ、
+// 「ポジ:」「Positive」で戻る。見出しの後ろの同じ行のタグも数える
+function splitPosNeg(text) {
+  const out = { pos: [], neg: [] }; let neg = false;
+  for (let line of String(text || "").split(/\r?\n/)) {
+    const m = line.match(/^\s*-*\s*(ネガティブ|ネガ|negative|ポジティブ|ポジ|positive)\s*-*\s*[:：]?\s*-*/i);
+    if (m) { neg = /^(ネガ|negative)/i.test(m[1]); line = line.slice(m[0].length); }
+    (neg ? out.neg : out.pos).push(line);
+  }
+  return { pos: out.pos.join("\n"), neg: out.neg.join("\n") };
 }
 async function addBulkTags() {
-  const tags = parseTags(cleanTags($("#tgBulk").value)).map(c => {
-    const ja = MY.get(c.tag.toLowerCase()) || JA.get(c.tag.toLowerCase()) || JA_NEG.get(c.tag.toLowerCase()) || TR.get(c.tag.toLowerCase()) || c.tag;
-    return { ja, tag: c.tag, w: c.w };
-  });
+  const parts = splitPosNeg($("#tgBulk").value), catNeg = (allCats().find(c => c.id === tgTab) || {}).zone === "negative";
+  const one = (c, neg) => {
+    const ja = MY.get(c.tag.toLowerCase()) || (neg ? JA_NEG.get(c.tag.toLowerCase()) : null) || JA.get(c.tag.toLowerCase()) || JA_NEG.get(c.tag.toLowerCase()) || TR.get(c.tag.toLowerCase()) || c.tag;
+    return { ja, tag: c.tag, w: c.w, neg: neg && !catNeg };
+  };
+  const tags = [...parseTags(cleanTags(parts.pos)).map(c => one(c, false)), ...parseTags(cleanTags(parts.neg)).map(c => one(c, true))];
   if (!tags.length) { $("#tgErr").textContent = "タグを貼り付けてください。"; return; }
   const j = await tagOp({ op: "add", cat: tgTab, tags }, j => `${j.added} 個足しました${j.skipped ? `(${j.skipped} 個はもうありました)` : ""}`);
   if (j) $("#tgBulk").value = "";

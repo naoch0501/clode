@@ -1256,3 +1256,21 @@ def test_rerun_line_multiline_scene(tmp_path):
     assert "breasts out" in ui.parse_run_command(got)["scene"]
     assert ui.rerun_line("python -m illustgen generate -s 'a, b' -n 4\nnext") == "python -m illustgen generate -s 'a, b' -n 4"
     assert ui.rerun_line("no command") == ""
+
+
+def test_mytags_neg_in_positive_category(tmp_path):
+    """ふつうのカテゴリに、ネガティブ欄に入れるタグを一緒に入れられる"""
+    from illustgen import ui
+    p = tmp_path / "my_tags.yaml"
+    cid = ui.mytags_op(p, {"op": "cat_add", "ja": "ビラビラ詳細"})["id"]
+    out = ui.mytags_op(p, {"op": "add", "cat": cid, "tags": [{"tag": "(labia:1.3)"}, {"tag": "cleft of venus", "w": 1.3, "neg": True},
+                                                            {"tag": "teen", "neg": True}]})
+    assert out["added"] == 3                      # ネガティブ用なら安全チェックの語も入れられる
+    cat = next(c for c in ui.merged_categories(ui.load_tags(), ui.load_my_tags(p))["categories"] if c["id"] == cid)
+    assert [(t["tag"], t.get("w", 1), t.get("neg", False)) for t in cat["tags"]] == [
+        ("labia", 1.3, False), ("cleft of venus", 1.3, True), ("teen", 1, True)]
+    with pytest.raises((ui.UIError, ui.safety.SafetyError)):   # ポジティブ用は今までどおり止める
+        ui.mytags_op(p, {"op": "add", "cat": cid, "tags": [{"tag": "teen2 teen"}]})
+    ui.mytags_op(p, {"op": "edit", "cat": cid, "key": "cleft of venus", "tag": "cleft of venus", "w": 1.2})
+    cat = next(c for c in ui.merged_categories(ui.load_tags(), ui.load_my_tags(p))["categories"] if c["id"] == cid)
+    assert not cat["tags"][1].get("neg")          # 直すときに外せる

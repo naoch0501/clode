@@ -242,11 +242,14 @@ def _tag_item(t: dict, zone: str) -> dict:
     ja = re.sub(r"\s+", " ", str(t.get("ja") or "")).strip() or tag
     if len(ja) > 40:
         raise UIError("日本語の名前は 40 文字までにしてください。")
-    if zone != "negative":
+    neg = zone != "negative" and bool(t.get("neg"))   # ふつうのカテゴリの中の「ネガティブに入れる」タグ
+    if zone != "negative" and not neg:
         safety.check_prompt(tag, "タグ")
     item = {"ja": ja, "tag": tag}
     if abs(w - 1) > 1e-6:
         item["w"] = w
+    if neg:
+        item["neg"] = True
     return item
 
 
@@ -303,7 +306,7 @@ def mytags_op(path: Path, state: dict) -> dict:
             lst[next(i for i, t in enumerate(lst) if t["tag"] == key)] = item
         else:
             orig = next(t for t in builtin[cid]["tags"] if t["tag"] == key)
-            same = item == {k: v for k, v in orig.items() if k in ("ja", "tag", "w") and not (k == "w" and v == 1)}
+            same = item == {k: v for k, v in orig.items() if k in ("ja", "tag", "w", "neg") and not (k == "w" and v == 1) and not (k == "neg" and not v)}
             if same:
                 mine["edit"].pop(f"{cid}/{key}", None)
             else:
