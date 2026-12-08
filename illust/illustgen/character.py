@@ -57,6 +57,7 @@ class Character:
     hairstyles: dict = field(default_factory=dict)  # 切り替え用の髪型 {名前: タグ}
     outfits: dict = field(default_factory=dict)  # 切り替え用の服装 {名前: タグ}
     outfit_triggers: dict = field(default_factory=dict)  # 服のトリガーワード {トリガー: 学習で外すタグ}
+    default_outfit: str = ""             # YAML の普段の服(服を置きかえる前)
 
     @classmethod
     def load(cls, path: str | Path) -> "Character":
@@ -102,6 +103,7 @@ class Character:
             hairstyles={str(k): str(v) for k, v in (data.get("hairstyles") or {}).items()},
             outfits={str(k): str(v or "") for k, v in (data.get("outfits") or {}).items()},
             outfit_triggers={str(k): str(v or "") for k, v in (data.get("outfit_triggers") or {}).items()},
+            default_outfit=str(data.get("outfit") or ""),
         )
 
     def use_hairstyle(self, name: str) -> None:
@@ -115,6 +117,20 @@ class Character:
             names = ", ".join(self.outfits) or "（character.yaml に outfits がありません）"
             raise ConfigFileError(f"服装 '{name}' がありません。使える服装: {names}")
         self.outfit = self.outfits[name]
+
+    def keep_outfit_trigger(self) -> None:
+        """服のタグにトリガーを書くキャラ(trigger が空で outfit_triggers がある)で、服を指定・全裸に
+        置きかえたとき、普段の服のトリガーを残す(消えると LoRA がキャラを呼べない)。"""
+        if self.trigger or not self.outfit_triggers:
+            return
+        def found(text):
+            tags = [t.strip().strip("()").split(":")[0].strip().lower() for t in text.split(",")]
+            return [k for k in self.outfit_triggers if k.lower() in tags]
+        if found(self.outfit):
+            return
+        base = found(self.default_outfit)
+        if base:
+            self.trigger = base[0]
 
     def prompt_fragment(self) -> str:
         own = self.trigger and any(not e.get("trigger") for e in self.lora)

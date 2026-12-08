@@ -194,6 +194,16 @@ outfit_triggers:
 3. いつもどおり `lora-prep` → `lora-train` で学習し直す。`lora-prep` の表示で、フォルダの画像の `.txt` の先頭が `kagari_oc, kagari_trenca, ...` になっていれば OK
 4. 描くときは `--outfit "kagari_trenca"` と書く。いつもの服にするなら `outfit: "kagari_trenca"` と YAML に書く
 
+**服ごとにトリガーがあって、キャラ自身の `trigger:` が空のキャラ**(例: 服ごとに `aaren`・`bbren`・`ccren` を服のタグの先頭に書くキャラ)は、そのトリガーを `outfit_triggers:` に書いておく(外すタグは `""` でよい)。こうすると、服を `--outfit`(UI の「指定」)や `--no-outfit`(「全裸」)で置きかえても、普段の服のトリガー(例: `aaren`)を残して LoRA がキャラを呼べる。置きかえた服に自分のトリガーがあれば(例: `--outfit "bbren, ..."`)、それを使う。UI の「普段の服を混ぜない」でも、トリガーはネガティブに入れない
+```yaml
+trigger: ""
+outfit: "aaren, red vest, ..."
+outfit_triggers:
+  aaren: ""
+  bbren: ""
+  ccren: ""
+```
+
 ## 5b. 画風 LoRA を作る
 
 キャラクターとは別に「絵柄」だけを覚えさせる LoRA です。キャラ LoRA と重ねて使えます。

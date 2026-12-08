@@ -1284,3 +1284,34 @@ def test_builtin_panties_aside_category():
     neg = [t["tag"] for t in cat["tags"] if t.get("neg")]
     assert "panties aside" in pos and len(neg) == 10 and "panty pull" in neg
     ui.safety.check_prompt(", ".join(pos), "パンツずらし")
+
+
+def test_keep_outfit_trigger(tmp_path):
+    """服のタグにトリガーを書くキャラ: 服を指定・全裸にしても、普段の服のトリガーを残す"""
+    from illustgen import ui
+    root = tmp_path / "r"
+    over = dict(reference_images=[], trigger="", outfit="aaren, red vest, black pants",
+                outfits={"o2": "bbren, armor"}, outfit_triggers={"aaren": "", "bbren": "", "ccren": ""},
+                lora=[{"name": "ren.safetensors", "strength": 0.8}])
+    write_char(root / "characters/ren", **over)
+    def frag(outfit=None, preset=None, nude=False):
+        c = Character.load(root / "characters/ren")
+        if preset:
+            c.use_outfit(preset)
+        if nude:
+            c.outfit = ""
+        elif outfit is not None:
+            c.outfit = outfit
+        if nude or outfit is not None:
+            c.keep_outfit_trigger()
+        return [t.strip() for t in c.prompt_fragment().split(",")]
+    assert frag(outfit="swim trunks")[0] == "aaren"
+    assert frag(nude=True)[0] == "aaren"
+    assert "aaren" not in frag(preset="o2") and "bbren" in frag(preset="o2")
+    assert frag(outfit="bbren, x").count("aaren") == 0
+    write_char(root / "characters/plain", reference_images=[], outfit="aaren, red vest")
+    c = Character.load(root / "characters/plain"); c.outfit = "x"; c.keep_outfit_trigger()
+    assert c.trigger == ""                        # outfit_triggers がなければ今までどおり
+    args = ui.build_args({"character": "ren", "scene": "smile", "outfit_mode": "custom", "outfit": "swim trunks"}, root)
+    neg = dict(zip(args, args[1:]))["--negative"]
+    assert "aaren" not in neg and "red vest" in neg

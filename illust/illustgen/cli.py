@@ -116,6 +116,8 @@ def cmd_generate(args, cfg) -> None:
     elif args.outfit is not None:
         safety.check_prompt(args.outfit, "outfit")
         char.outfit = args.outfit
+    if args.no_outfit or args.outfit is not None:
+        char.keep_outfit_trigger()
     positive = join(d["quality_positive"], rating.get("positive", ""), safety.FORCED_POSITIVE,
                     char.prompt_fragment(), args.scene)
     if has_other_people(args.scene):
@@ -241,6 +243,8 @@ def cmd_duo(args, cfg) -> None:
         elif outfit is not None:
             safety.check_prompt(outfit, "outfit")
             c.outfit = outfit
+        if args.no_outfit or outfit is not None:
+            c.keep_outfit_trigger()
         safety.check_prompt(extra or "", "scene")
         if lora_spec:
             c.lora = parse_lora_specs(lora_spec)

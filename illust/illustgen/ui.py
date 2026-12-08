@@ -60,6 +60,7 @@ def list_characters(root: Path = ROOT) -> list[dict]:
                 "style_strength": c.style_strength, "cfg": c.cfg, "outfit": c.outfit,
                 "hairstyles": list(c.hairstyles), "outfits": c.outfits,
                 "hair": c.hair, "appearance": c.appearance, "hairstyle_tags": dict(c.hairstyles),
+                "triggers": [t for t in (c.trigger, *c.outfit_triggers) if t],
             })
         except (ConfigFileError, safety.SafetyError, OSError, ValueError) as e:
             item["error"] = str(e)
@@ -974,7 +975,9 @@ def build_args(state: dict, root: Path = ROOT, cid: str | None = None, main: boo
             str((char.get("outfits") or {}).get(state.get("outfit_preset"), "")) if mode == "preset" else ""
         # 着る服・シーンに入れたタグ・キャラの髪(選んだ髪型)・appearance のタグは入れない
         hair_tags = (char.get("hairstyle_tags") or {}).get(hair, "") if hair else str(char.get("hair") or "")
+        # トリガーワード(服のタグに書いたものも)はネガティブに入れない。入れると LoRA が効かなくなる
         keep = {_plain(t) for t in ",".join((worn, hair_tags, str(char.get("appearance") or ""))).split(",")} | in_scene
+        keep |= {_plain(t) for t in char.get("triggers") or []}
         have = {_plain(t) for t in negative.split(",")}
         own = [_plain(t) for t in str(char["outfit"]).split(",")]
         own = [t for t in own if t and t not in keep and t not in have]
