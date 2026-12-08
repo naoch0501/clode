@@ -18,6 +18,12 @@ from .providers import PROVIDERS
 ROOT = Path(__file__).resolve().parent.parent
 
 
+
+def _rerun_line(argv: list[str]) -> str:
+    """prompt.txt に書く「出し直すには」のコマンド。引数の改行は空白にして、いつも 1 行にする
+    (タグはカンマで区切るので、意味は変わらない。UI はこの行を読んでセットにする)。"""
+    return "python -m illustgen " + " ".join(shlex.quote(" ".join(str(a).split("\n")).replace("\r", "")) for a in argv)
+
 def load_config(path: str) -> dict:
     p = Path(path)
     if not p.exists():
@@ -202,7 +208,7 @@ LoRA: {loras}
 {negative}
 
 --- 同じ設定で 1 枚出し直すには（seed を変える） ---
-python -m illustgen {" ".join(shlex.quote(a) for a in sys.argv[1:])}
+{_rerun_line(sys.argv[1:])}
 """
     (out_dir / "prompt.txt").write_text(note, encoding="utf-8")
 
@@ -332,7 +338,7 @@ seed: {seed}（1 枚ごとに 3 ずつ増える）
 {negative}
 
 --- 同じ設定でもう一度 ---
-python -m illustgen {" ".join(shlex.quote(x) for x in sys.argv[1:])}
+{_rerun_line(sys.argv[1:])}
 """
     (out_dir / "prompt.txt").write_text(note, encoding="utf-8")
     print(f"\nフォルダ: {out_dir}")

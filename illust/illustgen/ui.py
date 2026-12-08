@@ -545,6 +545,25 @@ def rename_my_preset(path: Path, name: str, new: str) -> list[dict]:
 
 
 # --- 出力フォルダの中身(どの服・髪型で描いたか) ---------------------------------------
+def rerun_line(text: str) -> str:
+    """prompt.txt から「python -m illustgen …」のコマンドを取り出す。前の prompt.txt では、シーンの
+    改行がそのまま入って何行にもまたがるので、引用符が閉じるまで次の行をつなげる(改行は空白にする)。"""
+    lines = text.splitlines()
+    for i, ln in enumerate(lines):
+        if not ln.startswith("python -m illustgen"):
+            continue
+        cur = ln
+        for nxt in lines[i + 1:] + [None]:
+            try:
+                shlex.split(cur)
+                return cur
+            except ValueError:
+                if nxt is None:
+                    return cur
+                cur += " " + nxt
+    return ""
+
+
 def parse_run_command(line: str) -> dict:
     """prompt.txt の「出し直すには」の行から、服装・髪型・シーンを読む。"""
     try:
@@ -1188,8 +1207,7 @@ class App:
         hit = self._info_cache.get(key)
         if hit and hit[0] == mtime:
             return hit[1]
-        line = next((ln for ln in note.read_text(encoding="utf-8", errors="replace").splitlines()
-                     if ln.startswith("python -m illustgen")), "")
+        line = rerun_line(note.read_text(encoding="utf-8", errors="replace"))
         info = parse_run_command(line) or {"outfit": "default", "hair": "", "scene": ""}
         self._info_cache[key] = (mtime, info)
         return info

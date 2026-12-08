@@ -1234,3 +1234,20 @@ def test_ui_compare_runs(tmp_path):
                 {"loras": ["suu_oc"], "strengths": ",".join(["0.5"] * 41)}):
         with pytest.raises(ui.UIError):
             ui.build_runs({**state, "compare": bad}, root)
+
+
+def test_rerun_line_multiline_scene(tmp_path):
+    """シーンに改行があるコマンドでも、prompt.txt からシーン・ネガティブを全部読める"""
+    import shlex
+    from illustgen import cli, ui
+    argv = ["generate", "-c", "characters/ema", "-s", "solo, pose,\n  breasts out, nipples", "--negative", "bad hands"]
+    line = cli._rerun_line(argv)
+    assert "\n" not in line
+    assert shlex.split(line)[3:] == ["generate", "-c", "characters/ema", "-s", "solo, pose,   breasts out, nipples", "--negative", "bad hands"]
+    # 前の prompt.txt(改行がそのまま入っている)
+    old = "--- 出し直すには ---\npython -m illustgen " + " ".join(shlex.quote(a) for a in argv) + "\n"
+    got = ui.rerun_line(old)
+    assert "breasts out, nipples" in got and "--negative" in got
+    assert "breasts out" in ui.parse_run_command(got)["scene"]
+    assert ui.rerun_line("python -m illustgen generate -s 'a, b' -n 4\nnext") == "python -m illustgen generate -s 'a, b' -n 4"
+    assert ui.rerun_line("no command") == ""

@@ -841,6 +841,22 @@ function shellSplit(text) {
   if (cur || has) out.push(cur);
   return out;
 }
+// prompt.txt から「python -m illustgen …」を取り出す。前の prompt.txt はシーンの改行で何行にも
+// またがるので、引用符の中の改行は空白にして、引用符の外の改行で止める
+function rerunLine(text) {
+  const t = String(text || ""), m = t.search(/^python -m illustgen/m);
+  if (m < 0) return null;
+  let out = "", q = null;
+  for (let i = m; i < t.length; i++) {
+    const ch = t[i];
+    if (q) { if (ch === q) q = null; else if (q === '"' && ch === "\\" && i + 1 < t.length) { out += ch + t[++i]; continue; } }
+    else if (ch === "'" || ch === '"') q = ch;
+    else if (ch === "\\" && t[i + 1] === "\n") { out += " "; i++; continue; }
+    else if (ch === "\n" || ch === "\r") break;
+    out += (ch === "\n" || ch === "\r") ? " " : ch;
+  }
+  return out;
+}
 function parseCommand(text) {
   const a = shellSplit(text), r = {};
   for (let i = 0; i < a.length; i++) {
@@ -891,7 +907,7 @@ async function importFolder(folder) {
   try {
     const r = await fetch("/out/" + folder.split("/").map(encodeURIComponent).join("/") + "/prompt.txt");
     if (!r.ok) throw new Error();
-    const line = (await r.text()).split("\n").find(l => l.startsWith("python -m illustgen"));
+    const line = rerunLine(await r.text());
     if (!line) throw new Error();
     applyCommand(line);
   } catch { toast("このフォルダの prompt.txt を読み込めませんでした"); return; }
@@ -1280,7 +1296,7 @@ function renderMyList() {
 async function registerFolder(folder) {
   try {
     const r = await fetch(outPath(folder) + "/prompt.txt");
-    const line = r.ok ? (await r.text()).split("\n").find(l => l.startsWith("python -m illustgen")) : null;
+    const line = r.ok ? rerunLine(await r.text()) : null;
     if (!line) throw new Error();
     $("#sitText").value = line;
     $("#sitName").value = (parseCommand(line).name || folder.split("/").pop().replace(/^\d{8}-\d{6}_(r18_)?/, "")).slice(0, 40);
@@ -1758,7 +1774,7 @@ async function hiresRedo(rel, seed) {
   const folder = rel.split("/").slice(0, -1).join("/");
   try {
     const r = await fetch("/out/" + folder.split("/").map(encodeURIComponent).join("/") + "/prompt.txt");
-    const line = r.ok ? (await r.text()).split("\n").find(l => l.startsWith("python -m illustgen")) : null;
+    const line = r.ok ? rerunLine(await r.text()) : null;
     if (!line || !applyCommand(line, true)) throw new Error();
   } catch { return toast("この画像の設定(prompt.txt)を読み込めませんでした"); }
   $("#also").querySelectorAll("input").forEach(i => { i.checked = false; });
