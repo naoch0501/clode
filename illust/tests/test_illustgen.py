@@ -639,6 +639,9 @@ def test_body_sliders(tmp_path):
     assert t({"pubic": -1.2}) == (["(shaved pussy:1.2)"], ["pubic hair", "female pubic hair"])
     assert t({"puffy": -0.8}) == ([], ["(puffy nipples:0.8)"])
     assert t({"labia": 1.3}) == (["(labia:1.3)", "(detailed pussy:1.1)"], ["(cleft of venus:1.3)"])
+    assert t({"pubic_area": 1.2}) == (["(hairy pussy:1.2)", "(pubic hair around labia:1.2)", "(pubic hair on vulva:1.1)"],
+                                      ["trimmed pubic hair", "sparse pubic hair", "landing strip", "shaved pussy"])
+    assert t({"pubic_area": -1.0}) == (["trimmed pubic hair"], ["hairy pussy", "pubic hair around labia"])
     assert t({"labia": -1.0}) == (["cleft of venus"], ["labia"])
     assert t({"spread": 1.1})[0] == ["(breasts apart:1.1)"] and t({"spread": 1.2})[0] == ["(breasts apart:1.2)", "(wide-set breasts:1.1)"]
     assert t({"breasts": 3, "breasts_w": 1.4}) == (["(large breasts:1.4)"], ["small breasts", "gigantic breasts"])
@@ -669,7 +672,7 @@ def test_body_sliders(tmp_path):
     assert pairs["--negative"] == "small nipples, long nipples, thick nipples, erect nipples"
     pl = ui.tags_payload(tmp_path / "a", tmp_path / "b", tmp_path / "c")["body_sliders"]
     assert (pl["min"], pl["max"], pl["breasts_w"]) == (0.5, 1.5, 1.2) and pl["breasts"][3]["ja"] == "大きめ"
-    assert [s["id"] for s in pl["sliders"]] == ["spread", "nipples", "thick", "inverted", "areolae", "puffy", "pubic", "labia"]
+    assert [s["id"] for s in pl["sliders"]] == ["spread", "nipples", "thick", "inverted", "areolae", "puffy", "pubic", "pubic_area", "labia"]
 
 
 def test_tag_ja(tmp_path):
