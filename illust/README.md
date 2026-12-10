@@ -292,6 +292,16 @@ cp ~/clode/illust/windows/*.bat "$(wslpath "$(cmd.exe /c 'echo %USERPROFILE%' 2>
 - エラーで止まったときはウィンドウが開いたままになるので、メッセージを読める
 - WSL のディストリビューションが既定のものでないときは、bat の `wsl.exe` を `wsl.exe -d Ubuntu` のように書き換える
 
+**PC 用のソフト(illustgen.exe)**: 生成・ComfyUI の起動・絵のフォルダを開くのを、1 つの画面でできる Windows のソフト。
+- 作り方(1 回だけ): WSL で `explorer.exe "$(wslpath -w ~/clode/illust/windows)"` を実行して開いたフォルダの `build_exe.bat` をダブルクリックする。デスクトップに `illustgen.exe` ができる。Windows に最初から入っている .NET Framework 4 のコンパイラを使うので、何も入れなくてよい
+- 上の段: 「ComfyUI 起動」(`--lowvram` も選べる)、ComfyUI が動いているかの表示、「スマホ用 UI 起動」「UI を開く」「更新 (git pull)」
+- **Claude との連携**: チャットでコードの「コピー」を押すと、`python -m illustgen generate` / `duo` のコマンドなら「コマンドを貼る」欄に自動で入る(生成は「▶ 生成」を押したときだけ)。止めたいときは「Claude のコマンドをコピーで取り込む」のチェックを外す
+- 「入力して作る」タブ: キャラ・レーティング・枚数・CFG・サイズ・髪型・服(いつもの / プリセット / 指定 / 全裸)・シーン・ネガティブ・画風なし・seed・hires から生成する。「コマンドにする」で、同じ内容のコマンドにできる(Claude に貼って相談するときに使える)
+- 右側: 生成のログと、できた絵のサムネイル(クリックで開く)、「この回のフォルダを開く」「出力フォルダ全体を開く」
+- 前回の入力と設定は `%APPDATA%\illustgen\settings.txt` に残る。「設定」ボタンで開ける。WSL のディストリビューションが既定のものでないときは `wsl_distro=Ubuntu` のように書き、ソフトを開き直す
+- コマンドは `illust/.launcher/run.sh` に書いてから WSL で動かす(引用符や改行もそのまま動く)
+- `git pull` でソフトの中身(`windows/IllustLauncher.cs`)が変わったときは、`build_exe.bat` をもう一度実行する(ソフトを閉じてから)
+
 **iPhone のホーム画面に追加する**: Safari でアドレスを開き、共有ボタン →「ホーム画面に追加」。アイコンから開くと、アドレスバーのない全画面で開く。PC で UI が動いているときだけ使える。
 
 画面の下のタブで切り替えます。
