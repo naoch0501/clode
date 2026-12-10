@@ -303,6 +303,15 @@ cp ~/clode/illust/windows/*.bat "$(wslpath "$(cmd.exe /c 'echo %USERPROFILE%' 2>
   - タグ、カテゴリの一覧の行、「＋ 全部入れる」を欄にドラッグ → その欄に入る(カテゴリは丸ごと)
   - **登録**: Claude のチャットなどで選んだ文字を、タグ置き場(一覧かタグの所)にドロップする。欄の名前の横の「⠿ 置き場へ」をつまんでドロップすると、その欄のタグを登録できる。「ネガ:」の後ろはネガティブ用として登録する。確認の画面で、足すカテゴリか、新しいカテゴリの名前を選ぶ
   - 中では `python -m illustgen tags list` / `tags add` を呼んでいる(安全チェックもブラウザの UI と同じ)
+- **翻訳**(まず辞書、辞書にない言葉は DeepL)
+  - 日本語 → 英語: 欄の名前の横の「あ→A 英語に」、または「全部の欄を英語にする」。`照れた顔、(腕組み:1.2)` のような日本語の部分だけを英語のタグに変える(強さ・英語の部分・行の分け方はそのまま)
+  - 英語 → 日本語: 「意味を見る(英→日)」で、タグと日本語の意味を表で見る(コマンドのタブでは `-s` / `--outfit` / `--negative` などの中身)
+  - タグ置き場に登録したとき、辞書にないタグにも日本語の名前が付く(DeepL のキーがあるとき)
+  - 辞書: タグ置き場の名前、`illustgen/ui/tag_ja.yaml`、自分で付けた名前(`my_labels.yaml`)
+  - DeepL のキー: 上の段の「DeepL キー」で入れる(`illust/deepl_key.txt` に保存。環境変数 `DEEPL_API_KEY` でもよい)。無料版(キーが `:fx` で終わる)で十分。キーがないときは辞書だけで訳し、訳せなかった言葉はそのまま残る
+  - DeepL の訳は `illust/translate_cache.yaml` に覚えるので、同じ言葉で何度も API を使わない
+  - **注意**: 辞書にない言葉は DeepL に送られる(R18 のタグも)
+  - 中では `python -m illustgen translate --to en|ja --file <ファイル>` を呼んでいる
 - 前回の入力と設定は `%APPDATA%\illustgen\settings.txt` に残る。「設定」ボタンで開ける。WSL のディストリビューションが既定のものでないときは `wsl_distro=Ubuntu` のように書き、ソフトを開き直す
 - コマンドは `illust/.launcher/run.sh` に書いてから WSL で動かす(引用符や改行もそのまま動く)
 - `git pull` でソフトの中身(`windows/IllustLauncher.cs`)が変わったときは、`build_exe.bat` をもう一度実行する(ソフトを閉じてから)

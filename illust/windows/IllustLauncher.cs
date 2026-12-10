@@ -148,6 +148,74 @@ namespace IllustLauncher
             return keys;
         }
 
+        // bash のコマンドを、引用符を外した言葉の並びにする('...'、"..."、\ の改行に対応)
+        public static List<string> ShellSplit(string cmd)
+        {
+            var list = new List<string>();
+            var cur = new StringBuilder();
+            bool any = false;
+            string s = cmd ?? "";
+            for (int i = 0; i < s.Length; i++)
+            {
+                char c = s[i];
+                if (c == '\'')
+                {
+                    any = true;
+                    int j = s.IndexOf('\'', i + 1);
+                    if (j < 0) j = s.Length;
+                    cur.Append(s, i + 1, j - i - 1);
+                    i = j;
+                }
+                else if (c == '"')
+                {
+                    any = true;
+                    for (i++; i < s.Length && s[i] != '"'; i++)
+                    {
+                        if (s[i] == '\\' && i + 1 < s.Length && "\"\\$`\n".IndexOf(s[i + 1]) >= 0)
+                        {
+                            i++;
+                            if (s[i] != '\n') cur.Append(s[i]);
+                        }
+                        else cur.Append(s[i]);
+                    }
+                }
+                else if (c == '\\' && i + 1 < s.Length)
+                {
+                    i++;
+                    if (s[i] != '\n') { cur.Append(s[i]); any = true; }
+                }
+                else if (char.IsWhiteSpace(c))
+                {
+                    if (any || cur.Length > 0) { list.Add(cur.ToString()); cur.Length = 0; any = false; }
+                }
+                else { cur.Append(c); any = true; }
+            }
+            if (any || cur.Length > 0) list.Add(cur.ToString());
+            return list;
+        }
+
+        // コマンドの -s / --outfit / --negative などの中身を (欄の名前, 中身) で並べる
+        public static List<KeyValuePair<string, string>> PromptSections(string cmd)
+        {
+            var names = new Dictionary<string, string>();
+            names["-s"] = "シーン";
+            names["--scene"] = "シーン";
+            names["--scene-a"] = "シーン(左)";
+            names["--scene-b"] = "シーン(右)";
+            names["--outfit"] = "服";
+            names["--outfit-a"] = "服(左)";
+            names["--outfit-b"] = "服(右)";
+            names["--negative"] = "ネガティブ";
+            var list = new List<KeyValuePair<string, string>>();
+            List<string> words = ShellSplit(cmd);
+            for (int i = 0; i + 1 < words.Count; i++)
+            {
+                string n;
+                if (names.TryGetValue(words[i], out n)) { list.Add(new KeyValuePair<string, string>(n, words[i + 1])); i++; }
+            }
+            return list;
+        }
+
         // 「入力して作る」の値からコマンドを作る
         public static string BuildCommand(FormValues v)
         {
@@ -291,6 +359,36 @@ namespace IllustLauncher
                     if (t.Length > 0 && Plain(t).Length > 0) (inNeg ? neg : pos).Add(t);
                 }
             }
+        }
+    }
+
+    // 翻訳まわりの小物
+    public static class TrUtil
+    {
+        static readonly Regex JaRe = new Regex(@"[\u3040-\u30ff\u3400-\u9fff\uff66-\uff9f々]");
+
+        public static bool HasJa(string s) { return JaRe.IsMatch(s ?? ""); }
+
+        // translate の RESULT の \n と \\ を戻す
+        public static string UnescapeResult(string s)
+        {
+            var sb = new StringBuilder();
+            for (int i = 0; i < s.Length; i++)
+            {
+                if (s[i] == '\\' && i + 1 < s.Length)
+                {
+                    char n = s[++i];
+                    sb.Append(n == 'n' ? '\n' : n);
+                }
+                else sb.Append(s[i]);
+            }
+            return sb.ToString();
+        }
+
+        // 表で引くための形(空白をそろえる)
+        public static string Key(string tag)
+        {
+            return Regex.Replace(tag ?? "", @"\s+", " ").Trim().Trim('\'', '"', '`');
         }
     }
 
@@ -532,7 +630,8 @@ namespace IllustLauncher
                 settings.Save();
                 OpenShell("notepad.exe", Settings.FilePath);
             });
-            top.Controls.AddRange(new Control[] { btnComfy, chkLowvram, lblComfy, btnUi, btnOpenUi, btnUpdate, chkAuto, btnSettings });
+            var btnDeepl = MakeButton("DeepL キー", delegate { EditDeeplKey(); });
+            top.Controls.AddRange(new Control[] { btnComfy, chkLowvram, lblComfy, btnUi, btnOpenUi, btnUpdate, chkAuto, btnSettings, btnDeepl });
 
             var split = new SplitContainer();
             split.Dock = DockStyle.Fill;
@@ -560,6 +659,7 @@ namespace IllustLauncher
                 try { Clipboard.SetText(txtCmd.Text); SetStatus("コマンドをコピーしました"); } catch { }
             }));
             cmdButtons.Controls.Add(MakeButton("消す", delegate { txtCmd.Clear(); }));
+            cmdButtons.Controls.Add(MakeButton("意味を見る(英→日)", delegate { ShowMeanings(CommandSections()); }));
             tabCmd.Controls.Add(txtCmd);
             tabCmd.Controls.Add(cmdButtons);
             tabCmd.Controls.Add(lblImport);
@@ -722,7 +822,13 @@ namespace IllustLauncher
             foreach (TextBox tb in new TextBox[] { txtScene, txtOutfit, txtNeg }) SetupField(tb);
             lastField = txtScene;
             AddRow(t, "そのほか", optRow, SizeType.AutoSize, 0);
-            AddRow(t, "", toCmd, SizeType.AutoSize, 0);
+            var formButtons = new FlowLayoutPanel();
+            formButtons.AutoSize = true;
+            formButtons.Margin = Padding.Empty;
+            formButtons.Controls.Add(toCmd);
+            formButtons.Controls.Add(MakeButton("全部の欄を英語にする", delegate { TranslateFields(new TextBox[] { txtScene, txtOutfit, txtNeg }); }));
+            formButtons.Controls.Add(MakeButton("意味を見る(英→日)", delegate { ShowMeanings(FormSections()); }));
+            AddRow(t, "", formButtons, SizeType.AutoSize, 0);
             UpdateOutfitUi();
             return t;
         }
@@ -1025,6 +1131,13 @@ namespace IllustLauncher
             };
             box.Controls.Add(l);
             box.Controls.Add(handle);
+            var tr = new LinkLabel();
+            tr.Text = "あ→A 英語に";
+            tr.AutoSize = true;
+            tr.Margin = new Padding(3, 0, 8, 3);
+            tips.SetToolTip(tr, "この欄の日本語を英語のタグにします(辞書 → DeepL)");
+            tr.LinkClicked += delegate { TranslateFields(new TextBox[] { tb }); };
+            box.Controls.Add(tr);
             return box;
         }
 
@@ -1175,6 +1288,246 @@ namespace IllustLauncher
             SetStatus(msg);
             AppendLog("[タグ置き場] " + msg);
             LoadPalette();
+        }
+
+        // ------------------------------------------------------------------ 翻訳
+        bool translating;
+
+        // 文字を .launcher のファイルに書いて translate を呼ぶ(別スレッドから)
+        string RunTranslate(string to, string text, string file)
+        {
+            string dir = Path.Combine(winRoot, ".launcher");
+            Directory.CreateDirectory(dir);
+            File.WriteAllText(Path.Combine(dir, file), Util.ToLf(text), new UTF8Encoding(false));
+            return RunCapture(PyCmd("translate --to " + to + " --file .launcher/" + file), 120000);
+        }
+
+        bool BeginTranslate()
+        {
+            if (translating) return false;
+            if (winRoot == null) { SetStatus("WSL の場所がまだわかりません"); return false; }
+            translating = true;
+            SetStatus("翻訳中...");
+            Cursor = Cursors.AppStarting;
+            return true;
+        }
+
+        void EndTranslate(string status)
+        {
+            translating = false;
+            Cursor = Cursors.Default;
+            SetStatus(status);
+        }
+
+        static List<string> Notes(string output)
+        {
+            var list = new List<string>();
+            foreach (string line in Util.ToLf(output).Split('\n'))
+                if (line.StartsWith("NOTE\t") && !list.Contains(line.Substring(5))) list.Add(line.Substring(5));
+            return list;
+        }
+
+        // 日本語 → 英語: 欄の文字を英語のタグに置きかえる
+        void TranslateFields(TextBox[] fields)
+        {
+            var todo = new List<TextBox>();
+            foreach (TextBox tb in fields) if (TrUtil.HasJa(tb.Text)) todo.Add(tb);
+            if (todo.Count == 0) { SetStatus("日本語の部分がありません"); return; }
+            if (!BeginTranslate()) return;
+            var texts = new List<string>();
+            foreach (TextBox tb in todo) texts.Add(tb.Text);
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                var outputs = new List<string>();
+                string error = null;
+                try { foreach (string t in texts) outputs.Add(RunTranslate("en", t, "tr_in.txt")); }
+                catch (Exception e) { error = e.Message; }
+                BeginInvoke(new Action(delegate
+                {
+                    if (error != null) { AppendLog("[翻訳できませんでした] " + error); EndTranslate("翻訳できませんでした"); return; }
+                    int done = 0, left = 0;
+                    var notes = new List<string>();
+                    for (int i = 0; i < outputs.Count; i++)
+                    {
+                        string result = null;
+                        foreach (string line in Util.ToLf(outputs[i]).Split('\n'))
+                        {
+                            if (line.StartsWith("RESULT\t")) result = TrUtil.UnescapeResult(line.Substring(7));
+                            else if (line.StartsWith("W\t"))
+                            {
+                                string[] c = line.Split('\t');
+                                if (c.Length > 3 && c[3] == "none") left++; else done++;
+                            }
+                        }
+                        foreach (string n in Notes(outputs[i])) if (!notes.Contains(n)) notes.Add(n);
+                        if (result == null) { AppendLog("[翻訳できませんでした] " + outputs[i].Trim()); continue; }
+                        todo[i].Text = Util.ToCrLf(result.TrimEnd('\n'));
+                        if (todo[i] == txtOutfit && todo[i].Text.Trim().Length > 0) cmbOutfitMode.SelectedIndex = 2;
+                    }
+                    foreach (string n in notes) AppendLog("[翻訳] " + n);
+                    EndTranslate(done + " 個を英語にしました" + (left > 0 ? "(" + left + " 個は訳せずにそのまま)" : ""));
+                }));
+            });
+        }
+
+        // 英語 → 日本語: タグの意味を表で見る。sections は (欄の名前, 中身)
+        void ShowMeanings(List<KeyValuePair<string, string>> sections)
+        {
+            sections = sections.FindAll(delegate (KeyValuePair<string, string> kv) { return kv.Value.Trim().Length > 0; });
+            if (sections.Count == 0) { SetStatus("見るタグがありません"); return; }
+            if (!BeginTranslate()) return;
+            var all = new StringBuilder();
+            foreach (var kv in sections) all.Append(kv.Value).Append('\n');
+            string text = all.ToString();
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                string output = null, error = null;
+                try { output = RunTranslate("ja", text, "tr_in.txt"); }
+                catch (Exception e) { error = e.Message; }
+                BeginInvoke(new Action(delegate
+                {
+                    if (error != null) { AppendLog("[翻訳できませんでした] " + error); EndTranslate("翻訳できませんでした"); return; }
+                    var map = new Dictionary<string, string[]>();
+                    foreach (string line in Util.ToLf(output).Split('\n'))
+                    {
+                        string[] c = line.Split('\t');
+                        if (c[0] == "W" && c.Length > 3) map[TrUtil.Key(c[1])] = c;
+                    }
+                    if (map.Count == 0) { AppendLog("[翻訳できませんでした] " + output.Trim()); EndTranslate("翻訳できませんでした"); return; }
+                    foreach (string n in Notes(output)) AppendLog("[翻訳] " + n);
+                    EndTranslate("意味を出しました");
+                    ShowMeaningDialog(sections, map);
+                }));
+            });
+        }
+
+        void ShowMeaningDialog(List<KeyValuePair<string, string>> sections, Dictionary<string, string[]> map)
+        {
+            var dlg = new Form();
+            dlg.Text = "タグの意味";
+            dlg.Font = Font;
+            dlg.StartPosition = FormStartPosition.CenterParent;
+            dlg.ClientSize = new Size(760, 600);
+            var lv = new ListView();
+            lv.Dock = DockStyle.Fill;
+            lv.View = View.Details;
+            lv.FullRowSelect = true;
+            lv.GridLines = true;
+            lv.Columns.Add("欄", 110);
+            lv.Columns.Add("タグ", 260);
+            lv.Columns.Add("日本語", 260);
+            lv.Columns.Add("訳", 80);
+            var src = new Dictionary<string, string>();
+            src["dict"] = "辞書";
+            src["cache"] = "DeepL";
+            src["deepl"] = "DeepL";
+            src["ja"] = "日本語";
+            src["none"] = "訳せず";
+            foreach (var kv in sections)
+            {
+                var pos = new List<string>();
+                var neg = new List<string>();
+                TagUtil.SplitPosNeg(kv.Value, pos, neg);
+                pos.AddRange(neg);
+                foreach (string tag in pos)
+                {
+                    string[] c;
+                    var item = new ListViewItem(kv.Key);
+                    item.SubItems.Add(tag);
+                    if (map.TryGetValue(TrUtil.Key(tag), out c))
+                    {
+                        item.SubItems.Add(c[2]);
+                        string s;
+                        item.SubItems.Add(src.TryGetValue(c[3], out s) ? s : c[3]);
+                        if (c[3] == "none") item.ForeColor = Color.Gray;
+                    }
+                    else
+                    {
+                        item.SubItems.Add("");
+                        item.SubItems.Add("");
+                    }
+                    if (kv.Key.StartsWith("ネガ")) item.BackColor = Color.FromArgb(255, 240, 240);
+                    lv.Items.Add(item);
+                }
+            }
+            dlg.Controls.Add(lv);
+            dlg.Show(this);
+        }
+
+        // コマンドの -s / --outfit / --negative などの中身
+        List<KeyValuePair<string, string>> CommandSections()
+        {
+            return Util.PromptSections(Util.ToLf(txtCmd.Text));
+        }
+
+        List<KeyValuePair<string, string>> FormSections()
+        {
+            var list = new List<KeyValuePair<string, string>>();
+            list.Add(new KeyValuePair<string, string>("シーン", txtScene.Text));
+            if (cmbOutfitMode.SelectedIndex == 2) list.Add(new KeyValuePair<string, string>("服", txtOutfit.Text));
+            list.Add(new KeyValuePair<string, string>("ネガティブ", txtNeg.Text));
+            return list;
+        }
+
+        // DeepL のキーを illust/deepl_key.txt に書く(空なら消す)
+        void EditDeeplKey()
+        {
+            if (winRoot == null) { SetStatus("WSL の場所がまだわかりません"); return; }
+            string path = Path.Combine(winRoot, "deepl_key.txt");
+            bool has = File.Exists(path);
+            using (var dlg = new Form())
+            {
+                dlg.Text = "DeepL のキー";
+                dlg.Font = Font;
+                dlg.FormBorderStyle = FormBorderStyle.FixedDialog;
+                dlg.StartPosition = FormStartPosition.CenterParent;
+                dlg.MinimizeBox = dlg.MaximizeBox = false;
+                dlg.ClientSize = new Size(520, 190);
+                var info = new Label();
+                info.Dock = DockStyle.Top;
+                info.Height = 80;
+                info.Padding = new Padding(8);
+                info.Text = "辞書にない言葉を DeepL で訳すためのキーです(無料版で十分です)。\n今は" + (has ? "入っています。" : "入っていません。")
+                          + "\n空にして保存すると消します。キーは illust/deepl_key.txt に保存します。";
+                var box = new TextBox();
+                box.Dock = DockStyle.Top;
+                box.UseSystemPasswordChar = true;
+                var buttons = new FlowLayoutPanel();
+                buttons.Dock = DockStyle.Bottom;
+                buttons.FlowDirection = FlowDirection.RightToLeft;
+                buttons.AutoSize = true;
+                var ok = new Button();
+                ok.Text = "保存";
+                ok.AutoSize = true;
+                ok.DialogResult = DialogResult.OK;
+                var cancel = new Button();
+                cancel.Text = "やめる";
+                cancel.AutoSize = true;
+                cancel.DialogResult = DialogResult.Cancel;
+                buttons.Controls.Add(cancel);
+                buttons.Controls.Add(ok);
+                dlg.AcceptButton = ok;
+                dlg.CancelButton = cancel;
+                dlg.Controls.Add(box);
+                dlg.Controls.Add(info);
+                dlg.Controls.Add(buttons);
+                if (dlg.ShowDialog(this) != DialogResult.OK) return;
+                try
+                {
+                    string key = box.Text.Trim();
+                    if (key.Length == 0)
+                    {
+                        if (File.Exists(path)) File.Delete(path);
+                        SetStatus("DeepL のキーを消しました");
+                    }
+                    else
+                    {
+                        File.WriteAllText(path, key + "\n", new UTF8Encoding(false));
+                        SetStatus("DeepL のキーを保存しました");
+                    }
+                }
+                catch (Exception e) { AppendLog("[DeepL のキーを保存できませんでした] " + e.Message); }
+            }
         }
 
         // ------------------------------------------------------------------ WSL

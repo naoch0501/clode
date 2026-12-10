@@ -399,7 +399,7 @@ def tag_ja_dict(mine: dict, labels_path: Path | None = None) -> dict[str, str]:
 
 
 def add_tag_text(path: Path, cat: str | None, text: str, new_cat: str | None = None,
-                 negative_cat: bool = False, labels_path: Path | None = None) -> dict:
+                 negative_cat: bool = False, labels_path: Path | None = None, translator=None) -> dict:
     """文字の中のタグを、カテゴリ cat(または新しく作るカテゴリ new_cat)に足す。返事は {added, skipped, cat}。"""
     pos, neg = split_tag_text(text)
     if not pos and not neg:
@@ -409,6 +409,18 @@ def add_tag_text(path: Path, cat: str | None, text: str, new_cat: str | None = N
     if not cat:
         raise UIError("足すカテゴリを選んでください。")
     ja = tag_ja_dict(load_my_tags(path), labels_path)
+    # 辞書にないタグは、DeepL のキーがあれば日本語の名前を付ける(失敗しても登録は続ける)
+    missing = [t for t in pos + neg if not ja.get(_plain(t))]
+    if missing:
+        try:
+            from .translate import Translator
+            tr = translator or Translator(root=path.parent)
+            if tr.can_deepl():
+                for tag, name, src in tr.to_ja(missing):
+                    if src in ("dict", "cache", "deepl") and name:
+                        ja[_plain(tag)] = name
+        except Exception:  # noqa: BLE001
+            pass
     def item(raw: str, is_neg: bool) -> dict:
         d = {"tag": raw, "ja": ja.get(_plain(raw), "")[:40]}
         if is_neg:

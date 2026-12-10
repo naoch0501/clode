@@ -478,6 +478,24 @@ def cmd_tags(args, cfg) -> None:
     print(_tsv("OK", res["added"], res["skipped"], res["cat"]))
 
 
+def cmd_translate(args, cfg) -> None:
+    """日本語 → 英語のタグ / 英語のタグ → 日本語(PC 用ソフトから使う)。タブ区切りで出す。"""
+    from . import ui
+    from .translate import Translator
+    tr = Translator(root=ROOT)
+    text = Path(args.file).read_text(encoding="utf-8").replace("\r\n", "\n")
+    if args.to == "en":
+        result, rows = tr.to_en(text)
+        print(_tsv("RESULT", result.replace("\\", "\\\\").replace("\n", "\\n")))
+    else:
+        pos, neg = ui.split_tag_text(text)
+        rows = tr.to_ja(pos + [t for t in neg if t not in pos])
+    for orig, out, src in rows:
+        print(_tsv("W", orig, out, src))
+    for note in dict.fromkeys(tr.notes):
+        print(_tsv("NOTE", note))
+
+
 def main(argv=None) -> None:
     ap = argparse.ArgumentParser(prog="illustgen", description="キャラクターデザインから成人キャラのイラストを生成")
     ap.add_argument("--config", default=str(ROOT / "config.yaml"))
@@ -571,6 +589,11 @@ def main(argv=None) -> None:
     p.add_argument("--file", help="足すタグの文字のファイル（UTF-8）")
     p.set_defaults(func=cmd_tags)
 
+    p = sub.add_parser("translate", help="日本語 → 英語のタグ / 英語のタグ → 日本語（PC 用ソフトから使う）")
+    p.add_argument("--to", choices=["en", "ja"], required=True)
+    p.add_argument("--file", required=True, help="訳す文字のファイル（UTF-8）")
+    p.set_defaults(func=cmd_translate)
+
     p = sub.add_parser("lora-prep", help="LoRA 学習データを準備する（train/ の画像に自動でタグ付け）")
     g = p.add_mutually_exclusive_group(required=True)
     g.add_argument("-c", "--character", help="キャラクター LoRA: characters/<名前>")
@@ -594,7 +617,7 @@ def main(argv=None) -> None:
     p.set_defaults(func=cmd_lora_train)
 
     args = ap.parse_args(argv)
-    cfg = load_config(args.config) if args.cmd not in ("check", "lora-prep", "ui", "tags") or Path(args.config).exists() else {}
+    cfg = load_config(args.config) if args.cmd not in ("check", "lora-prep", "ui", "tags", "translate") or Path(args.config).exists() else {}
     try:
         args.func(args, cfg)
     except safety.SafetyError as e:

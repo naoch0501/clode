@@ -1366,3 +1366,69 @@ def test_cli_tags(tmp_path, monkeypatch, capsys):
     with pytest.raises(SystemExit):
         main(["tags", "add", "--cat", out[3], "--file", str(f)])
     assert capsys.readouterr().out.startswith("ERR\t")
+
+
+def test_translate_dict_and_deepl(tmp_path, monkeypatch):
+    """翻訳: まず辞書、なければ DeepL(まとめて 1 回)。結果は覚えて、2 回目は API を呼ばない"""
+    from illustgen.translate import Translator, tagify
+    monkeypatch.delenv("DEEPL_API_KEY", raising=False)
+    calls = []
+    def fake(texts, src, dst):
+        calls.append((list(texts), src, dst))
+        table = {"腕組み": "Crossed arms.", "謎": "The mystery", "chibi": "ちび"}
+        return [table.get(t, t) for t in texts]
+    tr = Translator(root=tmp_path, deepl=fake)
+    out, rows = tr.to_en("腕組み、(赤面:1.2), solo,\n  謎\nネガ: 笑顔, bad hands")
+    assert out == "crossed arms, (blush:1.2), solo,\n  mystery\nネガ: smile, bad hands"
+    assert calls == [(["腕組み", "謎"], "JA", "EN-US")]
+    assert ("赤面", "blush", "dict") in rows and ("腕組み", "crossed arms", "deepl") in rows
+    rows = tr.to_ja(["(crossed arms:1.3)", "blush", "chibi"])
+    assert rows[1] == ("blush", "赤面", "dict") and rows[2] == ("chibi", "ちび", "deepl")
+    tr2 = Translator(root=tmp_path, deepl=fake)          # 覚えた訳を使う
+    n = len(calls)
+    assert tr2.to_en("腕組み")[0] == "crossed arms" and tr2.to_ja(["chibi"])[0][2] == "cache"
+    assert len(calls) == n
+    assert tagify(" An open Mouth. ") == "open mouth"
+
+
+def test_translate_without_key_or_failure(tmp_path, monkeypatch):
+    """キーがない・DeepL が失敗したときは、そのまま残して知らせる"""
+    from illustgen.translate import Translator
+    monkeypatch.delenv("DEEPL_API_KEY", raising=False)
+    tr = Translator(root=tmp_path)
+    assert not tr.can_deepl()
+    out, rows = tr.to_en("謎の言葉, solo")
+    assert out == "謎の言葉, solo" and rows == [("謎の言葉", "謎の言葉", "none")] and "キー" in tr.notes[0]
+    def boom(texts, src, dst):
+        raise OSError("network down")
+    tr = Translator(root=tmp_path, deepl=boom)
+    assert tr.to_ja(["chibi"]) == [("chibi", "chibi", "none")] and "network down" in tr.notes[0]
+    assert not (tmp_path / "translate_cache.yaml").exists()
+    (tmp_path / "deepl_key.txt").write_text("abc:fx\n", encoding="utf-8")
+    assert Translator(root=tmp_path).key() == "abc:fx"
+
+
+def test_add_tag_text_names_with_translator(tmp_path):
+    """タグ置き場に登録するとき、辞書にないタグに日本語の名前を付ける"""
+    from illustgen import ui
+    from illustgen.translate import Translator
+    tr = Translator(root=tmp_path, deepl=lambda texts, s, d: ["ちびキャラ" for _ in texts])
+    res = ui.add_tag_text(tmp_path / "my_tags.yaml", None, "(chibi:1.3), smile", new_cat="デフォルメ", translator=tr)
+    cat = next(c for c in ui.merged_categories(ui.load_tags(), ui.load_my_tags(tmp_path / "my_tags.yaml"))["categories"]
+               if c["id"] == res["cat"])
+    assert [(t["tag"], t["ja"]) for t in cat["tags"]] == [("chibi", "ちびキャラ"), ("smile", "笑顔")]
+
+
+def test_cli_translate(tmp_path, monkeypatch, capsys):
+    from illustgen import cli
+    monkeypatch.setattr(cli, "ROOT", tmp_path)
+    monkeypatch.delenv("DEEPL_API_KEY", raising=False)
+    f = tmp_path / "in.txt"
+    f.write_text("赤面,\n  solo", encoding="utf-8")
+    main(["translate", "--to", "en", "--file", str(f)])
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[0] == "RESULT\tblush,\\n  solo" and lines[1] == "W\t赤面\tblush\tdict"
+    f.write_text("blush, chibi", encoding="utf-8")
+    main(["translate", "--to", "ja", "--file", str(f)])
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[:2] == ["W\tblush\t赤面\tdict", "W\tchibi\tchibi\tnone"] and lines[2].startswith("NOTE\t")
