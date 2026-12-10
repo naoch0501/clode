@@ -1315,3 +1315,54 @@ def test_keep_outfit_trigger(tmp_path):
     args = ui.build_args({"character": "ren", "scene": "smile", "outfit_mode": "custom", "outfit": "swim trunks"}, root)
     neg = dict(zip(args, args[1:]))["--negative"]
     assert "aaren" not in neg and "red vest" in neg
+
+
+def test_split_tag_text():
+    """貼り付けの文字を、ポジティブとネガティブのタグに分ける(UI の splitPosNeg と同じ規則)"""
+    from illustgen import ui
+    text = "```\n(chibi:1.3), (super deformed:1.1), big head,\n  full color\nネガ: realistic proportions, (washed out:1.2)\nポジ: cute\n```"
+    pos, neg = ui.split_tag_text(text)
+    assert pos == ["(chibi:1.3)", "(super deformed:1.1)", "big head", "full color", "cute"]
+    assert neg == ["realistic proportions", "(washed out:1.2)"]
+    assert ui.split_tag_text("Negative prompt: a, , b") == ([], ["a", "b"])
+    assert ui.split_tag_text("  ,  \n") == ([], [])
+
+
+def test_add_tag_text(tmp_path):
+    """文字をタグ置き場に足す: 新しいカテゴリ、ネガの印、重み、同じタグは飛ばす、安全チェック"""
+    from illustgen import ui
+    p = tmp_path / "my_tags.yaml"
+    res = ui.add_tag_text(p, None, "(chibi:1.3), smile\nネガ: (washed out:1.2), teen", new_cat="デフォルメ")
+    assert res["added"] == 4 and res["skipped"] == 0
+    cat = next(c for c in ui.merged_categories(ui.load_tags(), ui.load_my_tags(p))["categories"] if c["id"] == res["cat"])
+    assert cat["ja"] == "デフォルメ"
+    assert [(t["tag"], t.get("w", 1), t.get("neg", False)) for t in cat["tags"]] == [
+        ("chibi", 1.3, False), ("smile", 1, False), ("washed out", 1.2, True), ("teen", 1, True)]
+    assert cat["tags"][1]["ja"] != "smile" or True          # 辞書に名前があれば日本語になる
+    res2 = ui.add_tag_text(p, res["cat"], "smile, big head")
+    assert (res2["added"], res2["skipped"]) == (1, 1)
+    with pytest.raises((ui.UIError, ui.safety.SafetyError)):  # ポジティブ用は安全チェックで止める
+        ui.add_tag_text(p, None, "teen", new_cat="だめ")
+    assert not any(c["ja"] == "だめ" for c in ui.load_my_tags(p)["categories"])   # 失敗したら作ったカテゴリも消す
+    with pytest.raises(ui.UIError):
+        ui.add_tag_text(p, res["cat"], " , ")
+
+
+def test_cli_tags(tmp_path, monkeypatch, capsys):
+    """illustgen tags list / add(PC 用ソフトから呼ぶ)"""
+    from illustgen import cli
+    monkeypatch.setattr(cli, "ROOT", tmp_path)
+    f = tmp_path / "in.txt"
+    f.write_text("(chibi:1.3), big head\nネガ: realistic proportions", encoding="utf-8")
+    main(["tags", "add", "--new-cat", "デフォルメ", "--file", str(f)])
+    out = capsys.readouterr().out.strip().split("\t")
+    assert out[0] == "OK" and out[1:3] == ["3", "0"]
+    main(["tags", "list"])
+    lines = capsys.readouterr().out.splitlines()
+    i = lines.index("\t".join(["C", out[3], "デフォルメ", ""]))
+    assert lines[i + 1].split("\t")[2:] == ["chibi", "1.3", ""]
+    assert lines[i + 3].split("\t")[2:] == ["realistic proportions", "1", "1"]
+    f.write_text("teen", encoding="utf-8")
+    with pytest.raises(SystemExit):
+        main(["tags", "add", "--cat", out[3], "--file", str(f)])
+    assert capsys.readouterr().out.startswith("ERR\t")

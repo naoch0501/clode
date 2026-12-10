@@ -360,6 +360,69 @@ def mytags_op(path: Path, state: dict) -> dict:
     return out
 
 
+# --- 貼り付けた文字をタグ置き場に足す(PC 用ソフトのドラッグ&ドロップから) ----------------------
+_HEAD_RE = re.compile(r"^\s*-*\s*(ネガティブ|ネガ|negative(?:\s+prompt)?|ポジティブ|ポジ|positive(?:\s+prompt)?)\s*-*\s*[:：]?\s*-*", re.I)
+
+
+def split_tag_text(text: str) -> tuple[list[str], list[str]]:
+    """貼り付けの文字を (ポジティブ, ネガティブ) のタグの並びに分ける。UI の splitPosNeg と同じ規則:
+    「ネガ:」「Negative」の見出しより後ろはネガティブ、「ポジ:」「Positive」で戻る。
+    カンマと改行で区切り、(tag:1.2) の形はそのまま残す。``` の行と空は捨てる。"""
+    pos: list[str] = []
+    neg: list[str] = []
+    in_neg = False
+    for line in str(text or "").splitlines():
+        if line.strip().startswith("```"):
+            continue
+        m = _HEAD_RE.match(line)
+        if m:
+            in_neg = m.group(1).lower().startswith(("ネガ", "negative"))
+            line = line[m.end():]
+        for part in line.split(","):
+            part = re.sub(r"\s+", " ", part).strip().strip("'\"`")
+            if part and _plain(part):
+                (neg if in_neg else pos).append(part)
+    return pos, neg
+
+
+def tag_ja_dict(mine: dict, labels_path: Path | None = None) -> dict[str, str]:
+    """タグ(小文字・強さなし) → 日本語の名前。タグ置き場、付属の辞書、自分で付けた名前の順に上書き。"""
+    out: dict[str, str] = {}
+    for c in merged_categories(load_tags(), mine)["categories"]:
+        for t in c["tags"]:
+            if t.get("ja") and t["ja"] != t["tag"]:
+                out.setdefault(_plain(t["tag"]), t["ja"])
+    out.update(load_tag_ja())
+    if labels_path:
+        out.update({_plain(k): v for k, v in load_my_labels(labels_path).items()})
+    return out
+
+
+def add_tag_text(path: Path, cat: str | None, text: str, new_cat: str | None = None,
+                 negative_cat: bool = False, labels_path: Path | None = None) -> dict:
+    """文字の中のタグを、カテゴリ cat(または新しく作るカテゴリ new_cat)に足す。返事は {added, skipped, cat}。"""
+    pos, neg = split_tag_text(text)
+    if not pos and not neg:
+        raise UIError("タグが見つかりません。")
+    if new_cat:
+        cat = mytags_op(path, {"op": "cat_add", "ja": new_cat, "zone": "negative" if negative_cat else ""})["id"]
+    if not cat:
+        raise UIError("足すカテゴリを選んでください。")
+    ja = tag_ja_dict(load_my_tags(path), labels_path)
+    def item(raw: str, is_neg: bool) -> dict:
+        d = {"tag": raw, "ja": ja.get(_plain(raw), "")[:40]}
+        if is_neg:
+            d["neg"] = True
+        return d
+    try:
+        res = mytags_op(path, {"op": "add", "cat": cat, "tags": [item(t, False) for t in pos] + [item(t, True) for t in neg]})
+    except (UIError, safety.SafetyError):
+        if new_cat:   # 作ったばかりの空のカテゴリは残さない
+            mytags_op(path, {"op": "cat_delete", "cat": cat})
+        raise
+    return {**res, "cat": cat}
+
+
 # --- 体の調整(② のスライダー) -----------------------------------------------------------
 # 5本は「符号付きの強さ」: 0 = 指定なし(キャラのまま)、右(+)は right のタグ、左(-)は left のタグを
 # 強さ |v|(0.5〜1.5、0.1 刻み)で入れ、反対のタグはネガティブへ。

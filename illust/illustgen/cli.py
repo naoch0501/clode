@@ -451,6 +451,33 @@ def cmd_ui(args, cfg) -> None:
     ui.serve(args.host, args.port, config=args.config)
 
 
+def _tsv(*cols) -> str:
+    return "\t".join(re.sub(r"[\t\r\n]+", " ", str(c)) for c in cols)
+
+
+def cmd_tags(args, cfg) -> None:
+    """タグ置き場(ブラウザの UI と同じ my_tags.yaml)を、PC 用ソフトから読み書きする。タブ区切りで出す。"""
+    from . import ui
+    path = ROOT / "my_tags.yaml"
+    if args.action == "list":
+        for c in ui.merged_categories(ui.load_tags(), ui.load_my_tags(path))["categories"]:
+            print(_tsv("C", c["id"], c["ja"], c.get("zone") or ""))
+            for t in c["tags"]:
+                w = t.get("w") or 1
+                print(_tsv("T", t.get("ja") or t["tag"], t["tag"], f"{float(w):g}", "1" if t.get("neg") else ""))
+        return
+    try:
+        if not args.file:
+            raise ui.UIError("--file で文字のファイルを指定してください。")
+        text = Path(args.file).read_text(encoding="utf-8")
+        res = ui.add_tag_text(path, args.cat, text, new_cat=args.new_cat, negative_cat=args.negative_cat,
+                              labels_path=ROOT / "my_labels.yaml")
+    except (ui.UIError, safety.SafetyError, OSError) as e:
+        print(_tsv("ERR", e))
+        sys.exit(1)
+    print(_tsv("OK", res["added"], res["skipped"], res["cat"]))
+
+
 def main(argv=None) -> None:
     ap = argparse.ArgumentParser(prog="illustgen", description="キャラクターデザインから成人キャラのイラストを生成")
     ap.add_argument("--config", default=str(ROOT / "config.yaml"))
@@ -536,6 +563,14 @@ def main(argv=None) -> None:
     p.add_argument("--port", type=int, default=8189)
     p.set_defaults(func=cmd_ui)
 
+    p = sub.add_parser("tags", help="タグ置き場を読む・足す（PC 用ソフトから使う）")
+    p.add_argument("action", choices=["list", "add"])
+    p.add_argument("--cat", help="足すカテゴリの id")
+    p.add_argument("--new-cat", help="新しく作るカテゴリの名前（そこに足す）")
+    p.add_argument("--negative-cat", action="store_true", help="新しいカテゴリをネガティブ欄用にする")
+    p.add_argument("--file", help="足すタグの文字のファイル（UTF-8）")
+    p.set_defaults(func=cmd_tags)
+
     p = sub.add_parser("lora-prep", help="LoRA 学習データを準備する（train/ の画像に自動でタグ付け）")
     g = p.add_mutually_exclusive_group(required=True)
     g.add_argument("-c", "--character", help="キャラクター LoRA: characters/<名前>")
@@ -559,7 +594,7 @@ def main(argv=None) -> None:
     p.set_defaults(func=cmd_lora_train)
 
     args = ap.parse_args(argv)
-    cfg = load_config(args.config) if args.cmd not in ("check", "lora-prep", "ui") or Path(args.config).exists() else {}
+    cfg = load_config(args.config) if args.cmd not in ("check", "lora-prep", "ui", "tags") or Path(args.config).exists() else {}
     try:
         args.func(args, cfg)
     except safety.SafetyError as e:

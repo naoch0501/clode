@@ -175,6 +175,125 @@ namespace IllustLauncher
         }
     }
 
+    // タグ置き場のカテゴリとタグ
+    public class TagItem
+    {
+        public string Ja = "", Tag = "";
+        public double W = 1;
+        public bool Neg;
+    }
+
+    public class TagCat
+    {
+        public string Id = "", Ja = "", Zone = "";
+        public List<TagItem> Tags = new List<TagItem>();
+        public override string ToString() { return Ja + " (" + Tags.Count + ")"; }
+    }
+
+    public static class TagUtil
+    {
+        // 比べるための形(小文字・括弧と強さなし)
+        public static string Plain(string tag)
+        {
+            return Regex.Replace(tag ?? "", @"[()]|:[0-9.]+", "").Trim().ToLowerInvariant();
+        }
+
+        public static string Fmt(string tag, double w)
+        {
+            if (Math.Abs(w - 1) < 1e-6) return tag;
+            return "(" + tag + ":" + w.ToString("0.##", CultureInfo.InvariantCulture) + ")";
+        }
+
+        public static string Fmt(TagItem t) { return Fmt(t.Tag, t.W); }
+
+        // illustgen tags list の出力(タブ区切り)を読む
+        public static List<TagCat> ParseList(string tsv)
+        {
+            var cats = new List<TagCat>();
+            TagCat cur = null;
+            foreach (string line in Util.ToLf(tsv).Split('\n'))
+            {
+                string[] c = line.Split('\t');
+                if (c[0] == "C" && c.Length >= 3)
+                {
+                    cur = new TagCat();
+                    cur.Id = c[1];
+                    cur.Ja = c[2];
+                    cur.Zone = c.Length > 3 ? c[3] : "";
+                    cats.Add(cur);
+                }
+                else if (c[0] == "T" && c.Length >= 3 && cur != null)
+                {
+                    var t = new TagItem();
+                    t.Ja = c[1];
+                    t.Tag = c[2];
+                    double w;
+                    if (c.Length > 3 && double.TryParse(c[3], NumberStyles.Float, CultureInfo.InvariantCulture, out w)) t.W = w;
+                    t.Neg = c.Length > 4 && c[4] == "1";
+                    cur.Tags.Add(t);
+                }
+            }
+            return cats;
+        }
+
+        // 欄の文字のタグの並び(カンマと改行で区切る)
+        public static List<string> SplitField(string text)
+        {
+            var list = new List<string>();
+            foreach (string part in Regex.Split(text ?? "", @"[,\r\n]+"))
+            {
+                string p = part.Trim();
+                if (p.Length > 0) list.Add(p);
+            }
+            return list;
+        }
+
+        // 欄の最後にタグを足す。もうあるタグ(強さを無視して比べる)は飛ばす
+        public static string Append(string field, IEnumerable<string> tags, out int added, out int skipped)
+        {
+            added = 0;
+            skipped = 0;
+            var have = new HashSet<string>();
+            foreach (string t in SplitField(field)) have.Add(Plain(t));
+            var sb = new StringBuilder((field ?? "").TrimEnd().TrimEnd(',').TrimEnd());
+            foreach (string t in tags)
+            {
+                string p = Plain(t);
+                if (p.Length == 0) continue;
+                if (have.Contains(p)) { skipped++; continue; }
+                have.Add(p);
+                if (sb.Length > 0) sb.Append(", ");
+                sb.Append(t.Trim());
+                added++;
+            }
+            return sb.ToString();
+        }
+
+        // 貼り付けの文字を (ポジ, ネガ) に分ける(Python の split_tag_text と同じ規則)
+        public static void SplitPosNeg(string text, List<string> pos, List<string> neg)
+        {
+            bool inNeg = false;
+            var head = new Regex(@"^\s*-*\s*(ネガティブ|ネガ|negative(?:\s+prompt)?|ポジティブ|ポジ|positive(?:\s+prompt)?)\s*-*\s*[:：]?\s*-*", RegexOptions.IgnoreCase);
+            foreach (string raw in Util.ToLf(text).Split('\n'))
+            {
+                string line = raw;
+                if (line.Trim().StartsWith("```")) continue;
+                var m = head.Match(line);
+                if (m.Success)
+                {
+                    string h = m.Groups[1].Value.ToLowerInvariant();
+                    inNeg = h.StartsWith("ネガ") || h.StartsWith("negative");
+                    line = line.Substring(m.Length);
+                }
+                foreach (string part in line.Split(','))
+                {
+                    string t = Regex.Replace(part, @"\s+", " ").Trim().Trim('\'', '"', '`');
+                    if (t.Length > 0 && Plain(t).Length > 0) (inNeg ? neg : pos).Add(t);
+                }
+            }
+        }
+    }
+
     // %APPDATA%\illustgen\settings.txt に「キー=値」で覚える(改行は \n にする)
     public class Settings
     {
@@ -307,6 +426,17 @@ namespace IllustLauncher
         Button btnOpenRun, btnOpenOut;
         Label lblStatus;
         System.Windows.Forms.Timer comfyTimer;
+        // タグ置き場
+        const string DragFormat = "illustgen.tags";   // 中身: "CAT\t<番号>" か "TAG\t<番号>\t<タグの番号>"
+        const string FieldFormat = "illustgen.field";
+        List<TagCat> cats = new List<TagCat>();
+        ListBox lstCats;
+        FlowLayoutPanel flowTags;
+        Label lblPalette;
+        TextBox lastField;
+        ToolTip tips = new ToolTip();
+        Point dragStart;
+        bool dragArmed;
 
         public MainForm()
         {
@@ -315,7 +445,7 @@ namespace IllustLauncher
             Text = "illustgen";
             Font = new Font("Yu Gothic UI", 10f);
             AutoScaleMode = AutoScaleMode.Dpi;
-            ClientSize = new Size(1240, 820);
+            ClientSize = new Size(1500, 860);
             MinimumSize = new Size(900, 600);
             StartPosition = FormStartPosition.CenterScreen;
             BuildLayout();
@@ -490,11 +620,21 @@ namespace IllustLauncher
             split.Panel2.Controls.Add(thumbs);
             split.Panel2.Controls.Add(resButtons);
 
-            Controls.Add(split);
+            var outer = new SplitContainer();
+            outer.Dock = DockStyle.Fill;
+            outer.Orientation = Orientation.Vertical;
+            outer.Panel1.Controls.Add(BuildPalette());
+            outer.Panel2.Controls.Add(split);
+            Controls.Add(outer);
             Controls.Add(top);
             Load += delegate
             {
-                try { split.SplitterDistance = Math.Max(300, ClientSize.Width * 45 / 100); } catch { }
+                try
+                {
+                    outer.SplitterDistance = Math.Max(220, ClientSize.Width * 22 / 100);
+                    split.SplitterDistance = Math.Max(300, outer.Panel2.Width * 50 / 100);
+                }
+                catch { }
             };
         }
 
@@ -576,9 +716,11 @@ namespace IllustLauncher
             AddRow(t, "サイズ", cmbSize, SizeType.AutoSize, 0);
             AddRow(t, "髪型", cmbHair, SizeType.AutoSize, 0);
             AddRow(t, "服", outfitRow, SizeType.AutoSize, 0);
-            AddRow(t, "服の指定", txtOutfit, SizeType.AutoSize, 0);
-            AddRow(t, "シーン", txtScene, SizeType.Percent, 60);
-            AddRow(t, "ネガティブ", txtNeg, SizeType.Percent, 40);
+            AddRow(t, FieldLabel("服の指定", txtOutfit, false), txtOutfit, SizeType.AutoSize, 0);
+            AddRow(t, FieldLabel("シーン", txtScene, false), txtScene, SizeType.Percent, 60);
+            AddRow(t, FieldLabel("ネガティブ", txtNeg, true), txtNeg, SizeType.Percent, 40);
+            foreach (TextBox tb in new TextBox[] { txtScene, txtOutfit, txtNeg }) SetupField(tb);
+            lastField = txtScene;
             AddRow(t, "そのほか", optRow, SizeType.AutoSize, 0);
             AddRow(t, "", toCmd, SizeType.AutoSize, 0);
             UpdateOutfitUi();
@@ -587,14 +729,19 @@ namespace IllustLauncher
 
         static void AddRow(TableLayoutPanel t, string label, Control c, SizeType st, float h)
         {
-            int r = t.RowCount;
-            t.RowCount = r + 1;
-            t.RowStyles.Add(st == SizeType.Percent ? new RowStyle(SizeType.Percent, h) : new RowStyle(SizeType.AutoSize));
             var l = new Label();
             l.Text = label;
             l.AutoSize = true;
             l.Margin = new Padding(3, 8, 8, 3);
-            t.Controls.Add(l, 0, r);
+            AddRow(t, l, c, st, h);
+        }
+
+        static void AddRow(TableLayoutPanel t, Control label, Control c, SizeType st, float h)
+        {
+            int r = t.RowCount;
+            t.RowCount = r + 1;
+            t.RowStyles.Add(st == SizeType.Percent ? new RowStyle(SizeType.Percent, h) : new RowStyle(SizeType.AutoSize));
+            t.Controls.Add(label, 0, r);
             t.Controls.Add(c, 1, r);
         }
 
@@ -602,6 +749,432 @@ namespace IllustLauncher
         {
             cmbPreset.Enabled = cmbOutfitMode.SelectedIndex == 1;
             txtOutfit.Enabled = cmbOutfitMode.SelectedIndex == 2;
+        }
+
+        // ------------------------------------------------------------------ タグ置き場
+        Control BuildPalette()
+        {
+            var panel = new Panel();
+            panel.Dock = DockStyle.Fill;
+
+            var head = new FlowLayoutPanel();
+            head.Dock = DockStyle.Top;
+            head.AutoSize = true;
+            var title = new Label();
+            title.Text = "タグ置き場";
+            title.AutoSize = true;
+            title.Font = new Font(Font, FontStyle.Bold);
+            title.Margin = new Padding(3, 8, 6, 3);
+            head.Controls.Add(title);
+            head.Controls.Add(MakeButton("↻", delegate { LoadPalette(); }));
+
+            lstCats = new ListBox();
+            lstCats.Dock = DockStyle.Top;
+            lstCats.Height = 220;
+            lstCats.IntegralHeight = false;
+            lstCats.AllowDrop = true;
+            lstCats.SelectedIndexChanged += delegate { RenderTags(); };
+            lstCats.MouseDown += delegate (object s, MouseEventArgs e)
+            {
+                dragArmed = e.Button == MouseButtons.Left && lstCats.IndexFromPoint(e.Location) >= 0;
+                dragStart = e.Location;
+            };
+            lstCats.MouseMove += delegate (object s, MouseEventArgs e)
+            {
+                if (!dragArmed || e.Button != MouseButtons.Left || !Moved(e.Location)) return;
+                dragArmed = false;
+                int i = lstCats.IndexFromPoint(dragStart);
+                if (i >= 0) lstCats.DoDragDrop(InternalData("CAT\t" + i), DragDropEffects.Copy);
+            };
+            lstCats.MouseUp += delegate { dragArmed = false; };
+            SetupPaletteDrop(lstCats);
+
+            flowTags = new FlowLayoutPanel();
+            flowTags.Dock = DockStyle.Fill;
+            flowTags.AutoScroll = true;
+            flowTags.AllowDrop = true;
+            flowTags.BackColor = Color.FromArgb(250, 250, 250);
+            SetupPaletteDrop(flowTags);
+
+            lblPalette = new Label();
+            lblPalette.Dock = DockStyle.Bottom;
+            lblPalette.Height = 64;
+            lblPalette.ForeColor = Color.DimGray;
+            lblPalette.Text = "タグ: クリックで欄に入れる / 欄へドラッグ\nカテゴリ: 一覧の行か「＋ 全部入れる」を欄へドラッグ\n登録: 文字や「⠿」をここにドロップ";
+
+            panel.Controls.Add(flowTags);
+            panel.Controls.Add(lblPalette);
+            panel.Controls.Add(lstCats);
+            panel.Controls.Add(head);
+            return panel;
+        }
+
+        bool Moved(Point p)
+        {
+            Size d = SystemInformation.DragSize;
+            return Math.Abs(p.X - dragStart.X) > d.Width || Math.Abs(p.Y - dragStart.Y) > d.Height;
+        }
+
+        static DataObject InternalData(string payload)
+        {
+            var d = new DataObject();
+            d.SetData(DragFormat, payload);
+            return d;
+        }
+
+        string PyCmd(string args)
+        {
+            return "cd " + illustDir + " && if [ -f .venv/bin/activate ]; then source .venv/bin/activate; fi"
+                 + " && PYTHONIOENCODING=utf-8 python -m illustgen " + args;
+        }
+
+        void LoadPalette()
+        {
+            if (winRoot == null) return;
+            string keep = lstCats.SelectedIndex >= 0 && lstCats.SelectedIndex < cats.Count ? cats[lstCats.SelectedIndex].Id : settings.Get("tag_cat", "");
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                string output;
+                try { output = RunCapture(PyCmd("tags list"), 60000); }
+                catch (Exception e) { output = "ERR\t" + e.Message; }
+                BeginInvoke(new Action(delegate
+                {
+                    var list = TagUtil.ParseList(output);
+                    if (list.Count == 0) { AppendLog("[タグ置き場を読めませんでした] " + output.Trim()); return; }
+                    cats = list;
+                    lstCats.BeginUpdate();
+                    lstCats.Items.Clear();
+                    int sel = 0;
+                    for (int i = 0; i < cats.Count; i++)
+                    {
+                        lstCats.Items.Add(cats[i]);
+                        if (cats[i].Id == keep) sel = i;
+                    }
+                    lstCats.EndUpdate();
+                    lstCats.SelectedIndex = sel;
+                }));
+            });
+        }
+
+        TagCat CurrentCat()
+        {
+            int i = lstCats.SelectedIndex;
+            return i >= 0 && i < cats.Count ? cats[i] : null;
+        }
+
+        static bool IsNegTag(TagCat c, TagItem t) { return c.Zone == "negative" || t.Neg; }
+
+        void RenderTags()
+        {
+            flowTags.SuspendLayout();
+            foreach (Control c in flowTags.Controls) c.Dispose();
+            flowTags.Controls.Clear();
+            TagCat cat = CurrentCat();
+            if (cat != null)
+            {
+                settings.Set("tag_cat", cat.Id);
+                int ci = lstCats.SelectedIndex;
+                if (cat.Tags.Count > 0)
+                {
+                    var all = MakeChip("＋ 全部入れる(" + cat.Tags.Count + " 個)", Color.FromArgb(225, 238, 255), "CAT\t" + ci);
+                    tips.SetToolTip(all, "クリックでシーン欄に、ドラッグで好きな欄に、まとめて入れます(ネガのタグはネガティブ欄へ)");
+                    all.Font = new Font(Font, FontStyle.Bold);
+                    flowTags.Controls.Add(all);
+                    flowTags.SetFlowBreak(all, true);
+                }
+                for (int ti = 0; ti < cat.Tags.Count; ti++)
+                {
+                    TagItem t = cat.Tags[ti];
+                    bool neg = IsNegTag(cat, t);
+                    var chip = MakeChip((t.Neg && cat.Zone != "negative" ? "ネガ: " : "") + t.Ja,
+                                        neg ? Color.FromArgb(255, 228, 228) : Color.White, "TAG\t" + ci + "\t" + ti);
+                    tips.SetToolTip(chip, TagUtil.Fmt(t));
+                    flowTags.Controls.Add(chip);
+                }
+            }
+            flowTags.ResumeLayout();
+        }
+
+        Label MakeChip(string text, Color back, string payload)
+        {
+            var l = new Label();
+            l.Text = text;
+            l.AutoSize = true;
+            l.BackColor = back;
+            l.BorderStyle = BorderStyle.FixedSingle;
+            l.Padding = new Padding(4, 3, 4, 3);
+            l.Margin = new Padding(3);
+            l.Cursor = Cursors.Hand;
+            bool armed = false, dragged = false;
+            l.MouseDown += delegate (object s, MouseEventArgs e)
+            {
+                if (e.Button != MouseButtons.Left) return;
+                armed = true;
+                dragged = false;
+                dragStart = e.Location;
+            };
+            l.MouseMove += delegate (object s, MouseEventArgs e)
+            {
+                if (!armed || e.Button != MouseButtons.Left || !Moved(e.Location)) return;
+                armed = false;
+                dragged = true;
+                l.DoDragDrop(InternalData(payload), DragDropEffects.Copy);
+            };
+            l.MouseUp += delegate (object s, MouseEventArgs e)
+            {
+                if (armed && !dragged && e.Button == MouseButtons.Left) InsertPayload(payload, null);
+                armed = false;
+            };
+            return l;
+        }
+
+        // payload のタグを欄に入れる。target が null ならクリック: 最後に選んだ欄(カテゴリ丸ごとはシーン欄)
+        void InsertPayload(string payload, TextBox target)
+        {
+            string[] p = (payload ?? "").Split('\t');
+            int ci;
+            if (p.Length < 2 || !int.TryParse(p[1], out ci) || ci < 0 || ci >= cats.Count) return;
+            TagCat cat = cats[ci];
+            var pos = new List<string>();
+            var neg = new List<string>();
+            if (p[0] == "CAT")
+            {
+                foreach (TagItem t in cat.Tags) (IsNegTag(cat, t) ? neg : pos).Add(TagUtil.Fmt(t));
+                if (target == null) target = txtScene;
+            }
+            else
+            {
+                int ti;
+                if (p.Length < 3 || !int.TryParse(p[2], out ti) || ti < 0 || ti >= cat.Tags.Count) return;
+                TagItem t = cat.Tags[ti];
+                (IsNegTag(cat, t) ? neg : pos).Add(TagUtil.Fmt(t));
+                if (target == null) target = lastField ?? txtScene;
+            }
+            if (target == txtNeg) { neg.InsertRange(0, pos); pos.Clear(); }
+            int added = 0, skipped = 0, a, s;
+            if (pos.Count > 0)
+            {
+                target.Text = TagUtil.Append(target.Text, pos, out a, out s);
+                added += a;
+                skipped += s;
+                if (target == txtOutfit && a > 0) cmbOutfitMode.SelectedIndex = 2;
+            }
+            if (neg.Count > 0)
+            {
+                txtNeg.Text = TagUtil.Append(txtNeg.Text, neg, out a, out s);
+                added += a;
+                skipped += s;
+            }
+            tabs.SelectedTab = tabForm;
+            SetStatus(added + " 個入れました" + (skipped > 0 ? "(" + skipped + " 個はもう入っていました)" : ""));
+        }
+
+        // シーン・服・ネガティブの欄: タグ置き場から落とせる。最後に選んだ欄を覚える
+        void SetupField(TextBox tb)
+        {
+            tb.AllowDrop = true;
+            tb.Enter += delegate { lastField = tb; };
+            tb.DragEnter += delegate (object s, DragEventArgs e)
+            {
+                bool ok = e.Data.GetDataPresent(DragFormat)
+                          || (e.Data.GetDataPresent(DataFormats.UnicodeText) && !e.Data.GetDataPresent(FieldFormat));
+                e.Effect = ok ? DragDropEffects.Copy : DragDropEffects.None;
+            };
+            tb.DragDrop += delegate (object s, DragEventArgs e)
+            {
+                if (e.Data.GetDataPresent(DragFormat)) InsertPayload(e.Data.GetData(DragFormat) as string, tb);
+                else if (e.Data.GetDataPresent(DataFormats.UnicodeText))
+                {
+                    var pos = new List<string>();
+                    var neg = new List<string>();
+                    TagUtil.SplitPosNeg(e.Data.GetData(DataFormats.UnicodeText) as string, pos, neg);
+                    int a, sk;
+                    if (tb == txtNeg) { pos.AddRange(neg); neg.Clear(); }
+                    tb.Text = TagUtil.Append(tb.Text, pos, out a, out sk);
+                    if (neg.Count > 0) txtNeg.Text = TagUtil.Append(txtNeg.Text, neg, out a, out sk);
+                }
+                lastField = tb;
+            };
+        }
+
+        // 欄の名前の横の「⠿」: つまむと欄の中身をタグ置き場へドラッグできる
+        Control FieldLabel(string text, TextBox tb, bool negative)
+        {
+            var box = new FlowLayoutPanel();
+            box.FlowDirection = FlowDirection.TopDown;
+            box.AutoSize = true;
+            box.Margin = Padding.Empty;
+            var l = new Label();
+            l.Text = text;
+            l.AutoSize = true;
+            l.Margin = new Padding(3, 8, 8, 0);
+            var handle = new Label();
+            handle.Text = "⠿ 置き場へ";
+            handle.AutoSize = true;
+            handle.ForeColor = Color.SteelBlue;
+            handle.Cursor = Cursors.SizeAll;
+            handle.Margin = new Padding(3, 2, 8, 3);
+            tips.SetToolTip(handle, "つまんでタグ置き場にドロップすると、この欄のタグを登録できます");
+            handle.MouseDown += delegate (object s, MouseEventArgs e)
+            {
+                if (e.Button != MouseButtons.Left || tb.Text.Trim().Length == 0) return;
+                var d = new DataObject();
+                d.SetData(DataFormats.UnicodeText, (negative ? "ネガ: " : "") + tb.Text.Trim());
+                d.SetData(FieldFormat, "1");
+                handle.DoDragDrop(d, DragDropEffects.Copy);
+            };
+            box.Controls.Add(l);
+            box.Controls.Add(handle);
+            return box;
+        }
+
+        // タグ置き場に文字を落とすと登録する(チャットなどの文字、欄の「⠿」)
+        void SetupPaletteDrop(Control c)
+        {
+            c.DragEnter += delegate (object s, DragEventArgs e)
+            {
+                e.Effect = !e.Data.GetDataPresent(DragFormat) && e.Data.GetDataPresent(DataFormats.UnicodeText)
+                    ? DragDropEffects.Copy : DragDropEffects.None;
+            };
+            c.DragOver += delegate (object s, DragEventArgs e)
+            {
+                if (c != lstCats || e.Effect == DragDropEffects.None) return;
+                int i = lstCats.IndexFromPoint(lstCats.PointToClient(new Point(e.X, e.Y)));
+                if (i >= 0 && i != lstCats.SelectedIndex) lstCats.SelectedIndex = i;
+            };
+            c.DragDrop += delegate (object s, DragEventArgs e)
+            {
+                string text = e.Data.GetData(DataFormats.UnicodeText) as string;
+                if (string.IsNullOrEmpty(text)) return;
+                BeginInvoke(new Action(delegate { RegisterText(text); }));
+            };
+        }
+
+        void RegisterText(string text)
+        {
+            if (winRoot == null) { SetStatus("WSL の場所がまだわかりません"); return; }
+            var pos = new List<string>();
+            var neg = new List<string>();
+            TagUtil.SplitPosNeg(text, pos, neg);
+            if (pos.Count + neg.Count == 0) { MessageBox.Show(this, "タグが見つかりません。", "タグ置き場"); return; }
+
+            using (var dlg = new Form())
+            {
+                dlg.Text = "タグ置き場に登録";
+                dlg.Font = Font;
+                dlg.FormBorderStyle = FormBorderStyle.FixedDialog;
+                dlg.StartPosition = FormStartPosition.CenterParent;
+                dlg.MinimizeBox = dlg.MaximizeBox = false;
+                dlg.ClientSize = new Size(520, 400);
+                var t = new TableLayoutPanel();
+                t.Dock = DockStyle.Fill;
+                t.ColumnCount = 2;
+                t.Padding = new Padding(8);
+                t.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+                t.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+
+                var rbCur = new RadioButton();
+                rbCur.Text = "このカテゴリ";
+                rbCur.AutoSize = true;
+                var cmb = new ComboBox();
+                cmb.DropDownStyle = ComboBoxStyle.DropDownList;
+                cmb.Dock = DockStyle.Fill;
+                foreach (TagCat c in cats) cmb.Items.Add(c);
+                if (lstCats.SelectedIndex >= 0) cmb.SelectedIndex = lstCats.SelectedIndex;
+                var rbNew = new RadioButton();
+                rbNew.Text = "新しいカテゴリ";
+                rbNew.AutoSize = true;
+                var txtName = new TextBox();
+                txtName.Dock = DockStyle.Fill;
+                var chkNegCat = new CheckBox();
+                chkNegCat.Text = "ネガティブ欄用のカテゴリにする";
+                chkNegCat.AutoSize = true;
+                (cmb.Items.Count > 0 ? rbCur : rbNew).Checked = true;
+                txtName.TextChanged += delegate { if (txtName.Text.Length > 0) rbNew.Checked = true; };
+                cmb.SelectedIndexChanged += delegate { rbCur.Checked = true; };
+
+                var info = new Label();
+                info.AutoSize = true;
+                info.Text = "ポジティブ " + pos.Count + " 個・ネガティブ " + neg.Count + " 個";
+                var preview = new TextBox();
+                preview.Multiline = true;
+                preview.ReadOnly = true;
+                preview.ScrollBars = ScrollBars.Vertical;
+                preview.Dock = DockStyle.Fill;
+                preview.Text = string.Join(", ", pos.ToArray()) + (neg.Count > 0 ? "\r\nネガ: " + string.Join(", ", neg.ToArray()) : "");
+
+                var buttons = new FlowLayoutPanel();
+                buttons.FlowDirection = FlowDirection.RightToLeft;
+                buttons.Dock = DockStyle.Fill;
+                buttons.AutoSize = true;
+                var ok = new Button();
+                ok.Text = "登録する";
+                ok.AutoSize = true;
+                ok.DialogResult = DialogResult.OK;
+                var cancel = new Button();
+                cancel.Text = "やめる";
+                cancel.AutoSize = true;
+                cancel.DialogResult = DialogResult.Cancel;
+                buttons.Controls.Add(cancel);
+                buttons.Controls.Add(ok);
+                dlg.AcceptButton = ok;
+                dlg.CancelButton = cancel;
+
+                AddRow(t, rbCur, cmb, SizeType.AutoSize, 0);
+                AddRow(t, rbNew, txtName, SizeType.AutoSize, 0);
+                AddRow(t, "", chkNegCat, SizeType.AutoSize, 0);
+                AddRow(t, "中身", info, SizeType.AutoSize, 0);
+                AddRow(t, "", preview, SizeType.Percent, 100);
+                AddRow(t, "", buttons, SizeType.AutoSize, 0);
+                dlg.Controls.Add(t);
+
+                while (true)
+                {
+                    if (dlg.ShowDialog(this) != DialogResult.OK) return;
+                    if (rbNew.Checked && txtName.Text.Trim().Length == 0) { MessageBox.Show(dlg, "新しいカテゴリの名前を入れてください。", "タグ置き場"); continue; }
+                    if (rbCur.Checked && cmb.SelectedIndex < 0) { MessageBox.Show(dlg, "カテゴリを選んでください。", "タグ置き場"); continue; }
+                    break;
+                }
+                string args = "tags add --file .launcher/tags_in.txt "
+                            + (rbNew.Checked ? "--new-cat " + Util.BashQuote(txtName.Text.Trim()) + (chkNegCat.Checked ? " --negative-cat" : "")
+                                             : "--cat " + Util.BashQuote(((TagCat)cmb.SelectedItem).Id));
+                try
+                {
+                    string dir = Path.Combine(winRoot, ".launcher");
+                    Directory.CreateDirectory(dir);
+                    File.WriteAllText(Path.Combine(dir, "tags_in.txt"), Util.ToLf(text), new UTF8Encoding(false));
+                }
+                catch (Exception ex) { AppendLog("[tags_in.txt を書けませんでした] " + ex.Message); return; }
+                SetStatus("タグ置き場に登録中...");
+                ThreadPool.QueueUserWorkItem(delegate
+                {
+                    string output;
+                    try { output = RunCapture(PyCmd(args), 60000); }
+                    catch (Exception ex) { output = "ERR\t" + ex.Message; }
+                    BeginInvoke(new Action(delegate { OnRegistered(output); }));
+                });
+            }
+        }
+
+        void OnRegistered(string output)
+        {
+            string result = null;
+            foreach (string line in Util.ToLf(output).Split('\n'))
+                if (line.StartsWith("OK\t") || line.StartsWith("ERR\t")) result = line;
+            if (result == null) { AppendLog("[登録できませんでした] " + output.Trim()); SetStatus("登録できませんでした"); return; }
+            string[] c = result.Split('\t');
+            if (c[0] == "ERR")
+            {
+                MessageBox.Show(this, "登録できませんでした。\n" + (c.Length > 1 ? c[1] : ""), "タグ置き場");
+                SetStatus("登録できませんでした");
+                return;
+            }
+            if (c.Length > 3) settings.Set("tag_cat", c[3]);
+            lstCats.ClearSelected();
+            string msg = (c.Length > 1 ? c[1] : "?") + " 個登録しました" + (c.Length > 2 && c[2] != "0" ? "(" + c[2] + " 個はもうありました)" : "");
+            SetStatus(msg);
+            AppendLog("[タグ置き場] " + msg);
+            LoadPalette();
         }
 
         // ------------------------------------------------------------------ WSL
@@ -672,6 +1245,7 @@ namespace IllustLauncher
                         AppendLog("WSL: " + linuxRoot + "  (Windows から: " + winRoot + ")");
                         SetStatus("準備できました");
                         LoadCharacters();
+                        LoadPalette();
                     }
                     else
                     {
