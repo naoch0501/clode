@@ -9,6 +9,7 @@
    - reina/rakuten.py：楽天競馬（keiba.rakuten.co.jp）の出馬表・払戻を読むスクリプト。過去の日付も取れる
    - reina/build_dataset.py：marks.csv の各レースから特徴量の表 features.csv を作る
    - reina/marks.csv：れいなさんの印（12/10〜12/11、17レース）
+   - reina/bets_2026-12-11.md：12/11船橋の各レースの買い方の案、実際の購入、結果、反省
 
 ## 目的
 - X の予想家「れいな 競馬予想/穴頭」さん（有料予想あり、本人いわく高配当狙い）の印の付け方を再現し、自分で予想できるようにする。
