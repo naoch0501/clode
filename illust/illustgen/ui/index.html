@@ -643,9 +643,21 @@ details.paste select { max-width: 100%; min-width: 0; padding: 5px 8px; border: 
     </div>
   </div>
 </div>
+<!-- コピーできなかったときに、コマンドを見せて、もう一度コピーする -->
+<div class="editor" id="copyDlg">
+  <div class="box" style="width:min(640px,100%)">
+    <h3 id="copyTitle">コマンド</h3>
+    <div class="hint">「コピー」を押すか、手で選んでコピーしてください。Claude のチャットに貼って「◯◯を変えて」と頼めます。</div>
+    <textarea id="copyText" readonly rows="10" style="width:100%;font-family:ui-monospace,monospace;font-size:13px;padding:8px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink)"></textarea>
+    <div class="row">
+      <button class="btn primary" id="copyAgain">コピー</button>
+      <span style="flex:1"></span><button class="btn" id="copyClose">閉じる</button>
+    </div>
+  </div>
+</div>
 <div class="lightbox" id="lightbox">
   <div class="lbwrap"><img alt=""><button class="lbnav" id="lbPrev" aria-label="前の絵">‹</button><button class="lbnav" id="lbNext" aria-label="次の絵">›</button></div>
-  <div class="bar"><span id="lbPos"></span><span id="lbSeed"></span><button class="btn" id="lbStar">★ 見本にする</button><button class="btn" id="lbUse">このシードで描き直す</button><button class="btn primary" id="lbHires">高解像度で描き直す</button><button class="btn" id="lbClose">閉じる</button></div>
+  <div class="bar"><span id="lbPos"></span><span id="lbSeed"></span><button class="btn" id="lbStar">★ 見本にする</button><button class="btn" id="lbClose">閉じる</button></div>
 </div>
 <div class="toast" id="toast"></div>
 
@@ -1115,13 +1127,14 @@ function renderSetList() {
                 ...(TAGS.presets || []).map(p => ({ ...p, kind: "組み込み" }))];
   for (const p of rows) {
     const it = document.createElement("div"); it.className = "it";
-    it.innerHTML = `<div class="nm"><b></b><small></small></div><button class="btn" data-a="edit">直す</button><button class="btn" data-a="dup">複製</button><button class="btn" data-a="use">使う</button><button class="btn" data-a="del"></button>`;
+    it.innerHTML = `<div class="nm"><b></b><small></small></div><button class="btn" data-a="edit">直す</button><button class="btn" data-a="dup">複製</button><button class="btn" data-a="use">使う</button><button class="btn" data-a="copy" title="このセットのコマンドをコピー(今の欄は変えない)">コピー</button><button class="btn" data-a="del"></button>`;
     it.querySelector("b").textContent = p.ja;
     it.querySelector("small").textContent = `${p.kind}・${outfitKind(p)}・${p.scene}`;
     const edited = p.kind === "組み込み(直した)";
     it.querySelector("[data-a=del]").textContent = edited ? "元に戻す" : "消す";
     it.querySelector("[data-a=edit]").onclick = () => openSetEdit(p, false);
     it.querySelector("[data-a=dup]").onclick = () => openSetEdit(p, true);
+    it.querySelector("[data-a=copy]").onclick = () => copyPresetCommand(p);
     it.querySelector("[data-a=use]").onclick = () => {
       if ((S.scene.length || S.negative.length) && !confirm(`「${p.ja}」で今の欄を置きかえますか？`)) return;
       usePreset(p); showView("scene");
@@ -1281,13 +1294,14 @@ function renderMyList() {
   if (!mine.length) { box.innerHTML = `<span class="empty-note">まだありません。</span>`; return; }
   for (const p of mine) {
     const it = document.createElement("div"); it.className = "it";
-    it.innerHTML = `<div class="nm"><b></b><small></small></div><button class="btn" data-a="use">使う</button><button class="btn" data-a="ren">名前</button><button class="btn" data-a="del">消す</button>`;
+    it.innerHTML = `<div class="nm"><b></b><small></small></div><button class="btn" data-a="use">使う</button><button class="btn" data-a="copy" title="このセットのコマンドをコピー(今の欄は変えない)">コピー</button><button class="btn" data-a="ren">名前</button><button class="btn" data-a="del">消す</button>`;
     it.querySelector("b").textContent = "★ " + p.ja;
     it.querySelector("small").textContent = (p.no_outfit ? "全裸・" : p.outfit_preset ? `👗${p.outfit_preset}・` : p.outfit ? "服を指定・" : "") + p.scene;
     it.querySelector("[data-a=use]").onclick = () => {
       if ((S.scene.length || S.negative.length) && !confirm(`「${p.ja}」で今の欄を置きかえますか？`)) return;
       usePreset(p); showView("scene");
     };
+    it.querySelector("[data-a=copy]").onclick = () => copyPresetCommand(p);
     it.querySelector("[data-a=ren]").onclick = async () => {
       const to = (prompt("新しい名前", p.ja) || "").trim(); if (!to || to === p.ja) return;
       try { applyTags(await api("/api/presets/rename", { ja: p.ja, to })); toast("名前を変えました"); }
@@ -1488,15 +1502,42 @@ async function refreshCommand() {
   }
   catch (e) { lastCommand = ""; lastCommands = []; $("#cmd").textContent = "…"; $("#err").textContent = e.message; $("#runsNote").textContent = ""; }
 }
+// クリップボードに書く。iPhone(Tailscale の http)では navigator.clipboard が使えないので textarea の方法も使う
+// コピーできたら true。できなかったら、title があればコマンドを見せる画面を開く
+async function copyText(text, done = "コピーしました", title = "") {
+  try { await navigator.clipboard.writeText(text); toast(done); return true; } catch {}
+  const ta = document.createElement("textarea"); ta.value = text; ta.setAttribute("readonly", "");
+  ta.style.position = "fixed"; ta.style.opacity = "0"; document.body.appendChild(ta);
+  ta.select(); ta.setSelectionRange(0, text.length);
+  let ok = false;
+  try { ok = document.execCommand("copy"); } catch {}
+  ta.remove();
+  if (ok) { toast(done); return true; }
+  if (title) {
+    $("#copyTitle").textContent = title; $("#copyText").value = text;
+    $("#copyDlg").classList.add("open");
+  } else toast("コピーできませんでした。手で選んでコピーしてください");
+  return false;
+}
 async function copyCommand() {
   if (!lastCommand) return toast("コピーするコマンドがありません");
-  const text = "cd ~/clode/illust && source .venv/bin/activate\n" + lastCommands.join("\n");
-  try { await navigator.clipboard.writeText(text); toast("コピーしました"); }
-  catch {
-    const ta = document.createElement("textarea"); ta.value = text; document.body.appendChild(ta); ta.select();
-    try { document.execCommand("copy"); toast("コピーしました"); } catch { toast("コピーできませんでした。手で選んでコピーしてください"); }
-    ta.remove();
-  }
+  copyText("cd ~/clode/illust && source .venv/bin/activate\n" + lastCommands.join("\n"));
+}
+// 登録したセットを、今の欄を変えずにコマンドにしてコピーする(Claude に貼って直してもらう用)。
+// 「使う」と同じく、LoRA・画風・CFG・髪型はキャラの標準。キャラ・R18・枚数・サイズは今の画面のまま
+async function copyPresetCommand(p) {
+  if (!$("#character").value) return toast("先にキャラを選んでください");
+  const outfit = p.no_outfit ? { outfit_mode: "nude", outfit: [], outfit_preset: "" }
+    : p.outfit_preset ? { outfit_mode: "preset", outfit: [], outfit_preset: p.outfit_preset }
+    : p.outfit ? { outfit_mode: "custom", outfit: parseTags(p.outfit), outfit_preset: "" }
+    : { outfit_mode: "default", outfit: [], outfit_preset: "" };
+  const st = { ...buildState(), scene: parseTags(p.scene), negative: parseTags(p.negative || ""), ...outfit,
+    outfit_off: [], body: {}, hairstyle: "", lora: null, lora_strength: null, style: null, style_strength: null, cfg: null,
+    seed: "", name: p.ja, also: [], repeat: 1, compare: null, avoid_own_outfit: false };
+  try {
+    const j = await api("/api/command", st);
+    copyText(`# セット「${p.ja}」\n` + (j.commands || [j.command]).join("\n"), `「${p.ja}」のコマンドをコピーしました`, `「${p.ja}」のコマンド`);
+  } catch (e) { toast(e.message); }
 }
 function showGroups(groups, container) {
   // 比較や続けて描いたときは、組み合わせごとに見出しを付けて並べる
@@ -1778,23 +1819,6 @@ function closeEditor() {
   $("#editor").classList.remove("open");
 }
 
-async function hiresRedo(rel, seed) {
-  // その画像を描いたときの設定(prompt.txt)を読み込んで、同じシードを 1.5 倍で 1 枚だけ描き直す
-  const folder = rel.split("/").slice(0, -1).join("/");
-  try {
-    const r = await fetch("/out/" + folder.split("/").map(encodeURIComponent).join("/") + "/prompt.txt");
-    const line = r.ok ? rerunLine(await r.text()) : null;
-    if (!line || !applyCommand(line, true)) throw new Error();
-  } catch { return toast("この画像の設定(prompt.txt)を読み込めませんでした"); }
-  $("#also").querySelectorAll("input").forEach(i => { i.checked = false; });
-  $("#repeat").value = 1; $("#seed").value = seed; $("#count").value = 1;
-  if (!$("#hires").value) $("#hires").value = "1.5";
-  $("#name").value = ($("#name").value || "描き直し").replace(/_高解像度$/, "") + "_高解像度";
-  clearTimeout(cmdTimer); await refreshCommand();
-  if ($("#err").textContent) return toast("エラーがあるので描き直しませんでした");
-  if (!confirm(`seed ${seed} を高解像度(${$("#hires").value} 倍)で 1 枚描き直しますか？`)) return;
-  generate();
-}
 const seedOf = rel => (rel.split("/").pop().match(/^(\d+)_/) || [])[1] || "";
 const LB = { fig: null, x: 0, y: 0, multi: false, swiped: false };
 // 同じ並び(fig の親)の figure。fig が並びから外れていれば空
@@ -1811,12 +1835,9 @@ function openLightbox(rel, seed, fig) {
   $("#lbPrev").hidden = $("#lbNext").hidden = !(figs.length > 1 && i >= 0);
   $("#lbPrev").disabled = i <= 0; $("#lbNext").disabled = i < 0 || i >= figs.length - 1;
   if (i >= 0 && figs[i + 1]) new Image().src = outPath(figs[i + 1].dataset.rel);   // 次の絵を先に読む
-  $("#lbSeed").textContent = seed ? "seed " + seed : ""; $("#lbUse").hidden = !seed;
+  $("#lbSeed").textContent = seed ? "seed " + seed : "";
   $("#lbStar").textContent = SAMPLES.has(rel) ? "★ 見本から外す" : "☆ 見本にする";
   $("#lbStar").onclick = () => toggleSample(rel);
-  $("#lbHires").hidden = !seed;
-  $("#lbHires").onclick = () => { lb.classList.remove("open"); hiresRedo(rel, seed); };
-  $("#lbUse").onclick = () => { $("#seed").value = seed; $("#count").value = 1; lb.classList.remove("open"); changed(); showView("scene"); toast(`seed ${seed} を入れました(1 枚)`); };
   lb.classList.add("open");
 }
 
@@ -2123,6 +2144,13 @@ async function init() {
   $("#edClose").onclick = closeEditor; $("#edText").addEventListener("input", () => { edDirty = true; });
   $("#copy").onclick = copyCommand; $("#generate").onclick = generate; $("#stop").onclick = stopJob;
   $("#lbClose").onclick = () => $("#lightbox").classList.remove("open");
+  $("#copyClose").onclick = () => $("#copyDlg").classList.remove("open");
+  $("#copyAgain").onclick = () => {
+    const ta = $("#copyText"); ta.focus(); ta.select(); ta.setSelectionRange(0, ta.value.length);
+    let ok = false; try { ok = document.execCommand("copy"); } catch {}
+    if (ok) { toast("コピーしました"); $("#copyDlg").classList.remove("open"); }
+    else toast("コピーできませんでした。選んだ文字を長押ししてコピーしてください");
+  };
   $("#lightbox").addEventListener("click", ev => {
     if (LB.swiped) { LB.swiped = false; return; }   // スワイプのあとの click では閉じない
     if (ev.target.id === "lightbox") ev.currentTarget.classList.remove("open");
