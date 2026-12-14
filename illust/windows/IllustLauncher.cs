@@ -540,7 +540,7 @@ namespace IllustLauncher
         {
             settings = Settings.Load();
             illustDir = settings.Get("illust_dir", "~/clode/illust");
-            Text = "illustgen";
+            Text = "illustgen  (版 2026-12-14b: 全裸の修正入り)";
             Font = new Font("Yu Gothic UI", 10f);
             AutoScaleMode = AutoScaleMode.Dpi;
             ClientSize = new Size(1500, 860);
