@@ -108,6 +108,8 @@ def cmd_generate(args, cfg) -> None:
         char.lora = [*char.lora, {"name": fname, "strength": strength, "trigger": trig}]
     if args.hairstyle:
         char.use_hairstyle(args.hairstyle)
+    if args.outfit is not None and is_nude_outfit(args.outfit):
+        args.no_outfit, args.outfit = True, None   # --outfit "completely nude" は --no-outfit と同じにする
     if args.outfit_preset:
         char.use_outfit(args.outfit_preset)
         safety.check_prompt(char.outfit, "outfit")
@@ -169,6 +171,12 @@ NUDE_TAGS = {"nude", "naked", "completely nude", "full nude"}
 def _plain_tag(tag: str) -> str:
     """比べるための形（括弧・強さを外して小文字）。"""
     return re.sub(r"[()]|:[0-9.]+", "", tag).strip().lower()
+
+
+def is_nude_outfit(outfit: str) -> bool:
+    """服のタグが全裸のタグだけか（--outfit "completely nude" など）。"""
+    tags = {_plain_tag(t) for t in (outfit or "").split(",")} - {""}
+    return bool(tags) and tags <= NUDE_TAGS
 
 
 def nude_prompt(char: Character, scene: str, negative: str, r18: bool) -> tuple[str, str]:

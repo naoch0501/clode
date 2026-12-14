@@ -168,7 +168,14 @@ def test_nude_prompt(tmp_path):
     assert pos == "" and "white dress" in neg
 
 
-def test_generate_no_outfit_nude(tmp_path):
+def test_is_nude_outfit():
+    from illustgen.cli import is_nude_outfit
+    assert is_nude_outfit("(completely nude:1.2)") and is_nude_outfit("nude, naked")
+    assert not is_nude_outfit("nude, apron") and not is_nude_outfit("") and not is_nude_outfit("white dress")
+
+
+@pytest.mark.parametrize("outfit_args", [["--no-outfit"], ["--outfit", "(completely nude:1.2)"]])
+def test_generate_no_outfit_nude(tmp_path, outfit_args):
     server = HTTPServer(("127.0.0.1", 0), FakeComfy)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     cfg = json.loads(json.dumps(__import__("yaml").safe_load((ROOT / "config.example.yaml").read_text())))
@@ -180,7 +187,7 @@ def test_generate_no_outfit_nude(tmp_path):
     char = write_char(tmp_path / "chars/test", outfit="blue blazer, pleated skirt", reference_images=[])
     try:
         main(["--config", str(cfg_path), "generate", "-c", str(char), "-s", "sitting", "-r", "r18",
-              "--seed", "1", "--no-outfit", "--negative", "pleated skirt"])
+              "--seed", "1", *outfit_args, "--negative", "pleated skirt"])
     finally:
         server.shutdown()
     wf = FakeComfy.received["prompt"]

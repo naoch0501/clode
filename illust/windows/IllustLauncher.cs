@@ -826,7 +826,7 @@ namespace IllustLauncher
             formButtons.AutoSize = true;
             formButtons.Margin = Padding.Empty;
             formButtons.Controls.Add(toCmd);
-            formButtons.Controls.Add(MakeButton("全部の欄を英語にする", delegate { TranslateFields(new TextBox[] { txtScene, txtOutfit, txtNeg }); }));
+            formButtons.Controls.Add(MakeButton("全部の欄を英語にする", delegate { TranslateFields(cmbOutfitMode.SelectedIndex == 2 ? new TextBox[] { txtScene, txtOutfit, txtNeg } : new TextBox[] { txtScene, txtNeg }); }));
             formButtons.Controls.Add(MakeButton("意味を見る(英→日)", delegate { ShowMeanings(FormSections()); }));
             AddRow(t, "", formButtons, SizeType.AutoSize, 0);
             UpdateOutfitUi();
@@ -1057,13 +1057,20 @@ namespace IllustLauncher
                 if (target == null) target = lastField ?? txtScene;
             }
             if (target == txtNeg) { neg.InsertRange(0, pos); pos.Clear(); }
+            string note = "";
+            if (target == txtOutfit && !txtOutfit.Enabled && cmbOutfitMode.SelectedIndex != 0)
+            {
+                // 全裸・プリセットのときは服の欄を使わないので、シーンに入れる(服装は変えない)
+                target = txtScene;
+                note = cmbOutfitMode.SelectedIndex == 3 ? "(全裸なので、シーンに入れました)" : "(服のプリセットなので、シーンに入れました)";
+            }
             int added = 0, skipped = 0, a, s;
             if (pos.Count > 0)
             {
                 target.Text = TagUtil.Append(target.Text, pos, out a, out s);
                 added += a;
                 skipped += s;
-                if (target == txtOutfit && a > 0) cmbOutfitMode.SelectedIndex = 2;
+                if (target == txtOutfit && a > 0 && cmbOutfitMode.SelectedIndex == 0) cmbOutfitMode.SelectedIndex = 2;
             }
             if (neg.Count > 0)
             {
@@ -1072,7 +1079,7 @@ namespace IllustLauncher
                 skipped += s;
             }
             tabs.SelectedTab = tabForm;
-            SetStatus(added + " 個入れました" + (skipped > 0 ? "(" + skipped + " 個はもう入っていました)" : ""));
+            SetStatus(added + " 個入れました" + (skipped > 0 ? "(" + skipped + " 個はもう入っていました)" : "") + note);
         }
 
         // シーン・服・ネガティブの欄: タグ置き場から落とせる。最後に選んだ欄を覚える
@@ -1362,7 +1369,7 @@ namespace IllustLauncher
                         foreach (string n in Notes(outputs[i])) if (!notes.Contains(n)) notes.Add(n);
                         if (result == null) { AppendLog("[翻訳できませんでした] " + outputs[i].Trim()); continue; }
                         todo[i].Text = Util.ToCrLf(result.TrimEnd('\n'));
-                        if (todo[i] == txtOutfit && todo[i].Text.Trim().Length > 0) cmbOutfitMode.SelectedIndex = 2;
+                        if (todo[i] == txtOutfit && todo[i].Text.Trim().Length > 0 && cmbOutfitMode.SelectedIndex == 0) cmbOutfitMode.SelectedIndex = 2;
                     }
                     foreach (string n in notes) AppendLog("[翻訳] " + n);
                     EndTranslate(done + " 個を英語にしました" + (left > 0 ? "(" + left + " 個は訳せずにそのまま)" : ""));
