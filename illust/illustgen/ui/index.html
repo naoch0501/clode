@@ -914,7 +914,8 @@ function applyPaste() {
   if (!text) { toast("貼り付け欄が空です"); return false; }
   const target = $("#pasteTarget").value, replace = $("#pasteReplace").checked;
   if (target === "auto" && looksLikeCommand(text)) return applyCommand(text, replace);
-  const zone = target === "auto" ? "scene" : target;
+  let zone = target === "auto" ? "scene" : target;
+  if (zone === "outfit" && S.outfitMode === "nude") { zone = "scene"; toast("全裸なので、シーンに入れます"); }
   // 「Positive」「Negative」などの見出しや改行が混ざっていても、タグだけを取り出す
   const tags = parseTags(text.replace(/^-+.*-+$/gm, "").replace(/\r?\n/g, ", "));
   if (!tags.length) { toast("タグが見つかりませんでした"); return false; }
@@ -974,6 +975,8 @@ async function saveSet() {
 // --- 組み合わせ欄 -------------------------------------------------------
 function addChip(zone, chip, index) {
   if (S[zone].some(c => c.tag.toLowerCase() === chip.tag.toLowerCase())) { toast(`「${label(zone, chip.tag) || chip.tag}」はもう入っています`); return; }
+  if (zone === "outfit" && S.outfitMode === "nude") { zone = "scene"; index = undefined; toast("全裸なので、シーンに入れました");   // 全裸のまま
+    if (S.scene.some(c => c.tag.toLowerCase() === chip.tag.toLowerCase())) { toast(`「${label("scene", chip.tag) || chip.tag}」はもう入っています`); return; } }
   if (zone === "outfit" && S.outfitMode !== "custom") S.outfitMode = "custom";
   if (index === undefined || index < 0 || index > S[zone].length) S[zone].push(chip); else S[zone].splice(index, 0, chip);
   changed();
@@ -1378,7 +1381,8 @@ function endDrag(ev, d) {
   if (d.info.el) d.info.el.classList.remove("placeholder");
   const z = zoneAt(ev.clientX, ev.clientY);
   if (!z) return;
-  const zone = z.dataset.zone; let idx = insertIndex(z, ev.clientX, ev.clientY);
+  let zone = z.dataset.zone; let idx = insertIndex(z, ev.clientX, ev.clientY);
+  if (zone === "outfit" && S.outfitMode === "nude") { zone = "scene"; idx = S.scene.length; }
   if (d.info.kind === "palette") { activeZone = zone; return addChip(zone, d.info.make(), idx); }
   const [chip] = S[d.info.zone].splice(d.info.index, 1);
   if (zone === d.info.zone && idx > d.info.index) idx--;
@@ -1633,6 +1637,9 @@ function initRegen() {
   $("#regen").onclick = () => { setCount($("#count2").value); generate(); };
 }
 async function generate() {
+  if (S.outfitMode === "nude" && !$("#r18").checked) {
+    if (confirm("全裸は R18 にしないと、服を着てしまいます(general では nude がネガティブに入ります)。\nR18 に変えますか?")) { $("#r18").checked = true; changed(); }
+  }
   try {
     const j = await api("/api/generate", buildState());
     jobId = j.id; running(true);
