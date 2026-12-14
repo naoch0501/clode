@@ -153,6 +153,43 @@ def test_generate_end_to_end(tmp_path):
     assert log["seed"] == 42 and log["references"][0]["sha256"]
 
 
+def test_nude_prompt(tmp_path):
+    from illustgen.cli import nude_prompt
+    c = Character.load(write_char(tmp_path / "n", outfit="mytrig, (white dress:1.2), red hair, ribbon, smile",
+                                  outfit_triggers={"mytrig": "white dress"}, hair="long hair"))
+    c.outfit = ""
+    c.keep_outfit_trigger()
+    pos, neg = nude_prompt(c, "smile, bed", "bad hands, Ribbon", True)
+    assert pos == "completely nude"
+    assert neg == "white dress"   # トリガー・appearance・シーン・すでにあるタグは入れない
+    pos, _ = nude_prompt(c, "(nude:1.2), bed", "", True)
+    assert pos == ""
+    pos, neg = nude_prompt(c, "bed", "", False)
+    assert pos == "" and "white dress" in neg
+
+
+def test_generate_no_outfit_nude(tmp_path):
+    server = HTTPServer(("127.0.0.1", 0), FakeComfy)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    cfg = json.loads(json.dumps(__import__("yaml").safe_load((ROOT / "config.example.yaml").read_text())))
+    cfg["comfyui"]["url"] = f"http://127.0.0.1:{server.server_port}"
+    cfg["output_dir"] = str(tmp_path / "out")
+    cfg["audit_log"] = str(tmp_path / "out/audit.jsonl")
+    cfg_path = tmp_path / "config.yaml"
+    cfg_path.write_text(json.dumps(cfg))
+    char = write_char(tmp_path / "chars/test", outfit="blue blazer, pleated skirt", reference_images=[])
+    try:
+        main(["--config", str(cfg_path), "generate", "-c", str(char), "-s", "sitting", "-r", "r18",
+              "--seed", "1", "--no-outfit", "--negative", "pleated skirt"])
+    finally:
+        server.shutdown()
+    wf = FakeComfy.received["prompt"]
+    pos = next(n["inputs"]["text"] for k, n in wf.items() if k == "6")
+    neg = next(n["inputs"]["text"] for k, n in wf.items() if k == "7")
+    assert "completely nude" in pos and "blazer" not in pos
+    assert "blue blazer" in neg and neg.count("pleated skirt") == 1
+
+
 def test_generate_blocked_scene(tmp_path):
     char = write_char(tmp_path / "chars/test")
     cfg_path = tmp_path / "config.yaml"

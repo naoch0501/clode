@@ -124,8 +124,10 @@ def cmd_generate(args, cfg) -> None:
         positive = drop_solo(positive)
     negative = join(safety.FORCED_NEGATIVE, d["negative"], rating.get("negative", ""), char.negative,
                     args.negative or "")
+    if args.no_outfit:
+        positive, negative = apply_no_outfit(char, args.scene, positive, negative, args.rating)
 
-    refs = char.reference_images[:1] if not args.no_reference else []
+    refs =char.reference_images[:1] if not args.no_reference else []
     wf_key = "with_reference" if refs else "without_reference"
     workflow = ROOT / cfg["workflows"][wf_key]
 
@@ -159,6 +161,37 @@ def cmd_generate(args, cfg) -> None:
         })
     write_run_note(out_dir, args, char, positive, negative, d, workflow, seed)
     print(f"\nフォルダ: {out_dir}")
+
+
+NUDE_TAGS = {"nude", "naked", "completely nude", "full nude"}
+
+
+def _plain_tag(tag: str) -> str:
+    """比べるための形（括弧・強さを外して小文字）。"""
+    return re.sub(r"[()]|:[0-9.]+", "", tag).strip().lower()
+
+
+def nude_prompt(char: Character, scene: str, negative: str, r18: bool) -> tuple[str, str]:
+    """--no-outfit のとき、ポジティブとネガティブに足すタグを返す。
+    キャラ LoRA は普段の服で学習しているので、服のタグを消すだけでは服を描いてしまう。
+    R18 なら completely nude を足し、普段の服のタグをネガティブに入れる（スマホの UI と同じ規則）。"""
+    in_scene = {_plain_tag(t) for t in (scene or "").split(",")}
+    pos = "completely nude" if r18 and not (in_scene & NUDE_TAGS) else ""
+    keep = {_plain_tag(t) for t in ",".join((char.hair or "", char.appearance or "")).split(",")} | in_scene
+    keep |= {_plain_tag(t) for t in (char.trigger, *char.outfit_triggers) if t}
+    have = {_plain_tag(t) for t in (negative or "").split(",")}
+    own = [_plain_tag(t) for t in (char.default_outfit or "").split(",")]
+    own = [t for t in dict.fromkeys(own) if t and t not in keep and t not in have]
+    return pos, ", ".join(own)
+
+
+def apply_no_outfit(char: Character, scene: str, positive: str, negative: str, rating: str) -> tuple[str, str]:
+    r18 = rating != "general"
+    if not r18:
+        print("注意: 全裸（--no-outfit）は -r r18 で描いてください。general では nude がネガティブに入るので、服を着てしまいます。",
+              flush=True)
+    pos, neg = nude_prompt(char, scene, negative, r18)
+    return join(positive, pos), join(negative, neg)
 
 
 OTHER_PEOPLE = re.compile(r"(?<![a-z])(\d+boys?|\d+girls|1other|hetero|yuri|multiple (boys|girls)|group sex|threesome)(?![a-z])", re.I)
@@ -289,6 +322,13 @@ def cmd_duo(args, cfg) -> None:
     refine_b = join(head, own_trigger(b), "1girl", tags(b), args.scene, extra_b)
     negative = join(safety.FORCED_NEGATIVE, d["negative"], rating.get("negative", ""), a.negative, b.negative,
                     args.negative or "")
+    if args.no_outfit:
+        base_prompt, negative = apply_no_outfit(a, join(args.scene, extra_a), base_prompt, negative, args.rating)
+        pos_b, neg_b = nude_prompt(b, join(args.scene, extra_b), negative, args.rating != "general")
+        negative = join(negative, neg_b)
+        if pos_b:
+            region_a, region_b = join(region_a, pos_b), join(region_b, pos_b)
+            refine_a, refine_b = join(refine_a, pos_b), join(refine_b, pos_b)
 
     pair = f"{Path(spec_a).name}_{Path(spec_b).name}"
     out_dir = ROOT / cfg.get("output_dir", "outputs") / "duo" / pair / run_folder_name(args.name, args.scene, args.rating)

@@ -1684,6 +1684,13 @@ namespace IllustLauncher
         {
             if (cmbChar.SelectedItem == null) { MessageBox.Show(this, "キャラを選んでください。", "illustgen"); return false; }
             if (txtScene.Text.Trim().Length == 0) { MessageBox.Show(this, "シーンを入れてください。", "illustgen"); return false; }
+            if (cmbOutfitMode.SelectedIndex == 3 && cmbRating.SelectedIndex != 1)
+            {
+                var r = MessageBox.Show(this, "全裸は R18 にしないと、服を着てしまいます(general では nude がネガティブに入ります)。\r\nR18 に変えますか?",
+                    "illustgen", MessageBoxButtons.YesNoCancel, MessageBoxIcon.Question);
+                if (r == DialogResult.Cancel) return false;
+                if (r == DialogResult.Yes) cmbRating.SelectedIndex = 1;
+            }
             return true;
         }
 

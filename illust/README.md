@@ -96,7 +96,7 @@ python -m illustgen generate -c characters/mychar -s "sitting, cafe" --weight 0.
 | `-n` | 枚数(seed を 1 ずつ増やす) |
 | `--weight` | 参考画像の強さ 0.0〜1.0(既定はキャラ定義の `reference_weight`) |
 | `--start-at` / `--end-at` | 参考画像を効かせる区間 0.0〜1.0。色が濁るときは `--start-at 0.3` など |
-| `--outfit "..."` / `--no-outfit` | この回だけ服装タグを差し替える / 入れない |
+| `--outfit "..."` / `--no-outfit` | この回だけ服装タグを差し替える / 入れない(`--no-outfit` は、R18 なら `completely nude` を足し、普段の服のタグをネガティブに入れる。general では全裸にならないので注意が出る) |
 | `--no-reference` | 参考画像を使わない(LoRA だけで描く) |
 | `--width --height --steps --cfg --checkpoint` | 設定ファイルの既定値を上書き |
 
@@ -296,7 +296,7 @@ cp ~/clode/illust/windows/*.bat "$(wslpath "$(cmd.exe /c 'echo %USERPROFILE%' 2>
 - 作り方(1 回だけ): WSL で `explorer.exe "$(wslpath -w ~/clode/illust/windows)"` を実行して開いたフォルダの `build_exe.bat` をダブルクリックする。デスクトップに `illustgen.exe` ができる。Windows に最初から入っている .NET Framework 4 のコンパイラを使うので、何も入れなくてよい
 - 上の段: 「ComfyUI 起動」(`--lowvram` も選べる)、ComfyUI が動いているかの表示、「スマホ用 UI 起動」「UI を開く」「更新 (git pull)」
 - **Claude との連携**: チャットでコードの「コピー」を押すと、`python -m illustgen generate` / `duo` のコマンドなら「コマンドを貼る」欄に自動で入る(生成は「▶ 生成」を押したときだけ)。止めたいときは「Claude のコマンドをコピーで取り込む」のチェックを外す
-- 「入力して作る」タブ: キャラ・レーティング・枚数・CFG・サイズ・髪型・服(いつもの / プリセット / 指定 / 全裸)・シーン・ネガティブ・画風なし・seed・hires から生成する。「コマンドにする」で、同じ内容のコマンドにできる(Claude に貼って相談するときに使える)
+- 「入力して作る」タブ: キャラ・レーティング・枚数・CFG・サイズ・髪型・服(いつもの / プリセット / 指定 / 全裸)・シーン・ネガティブ・画風なし・seed・hires から生成する。服を「全裸」にしてレーティングが general のときは、R18 に変えるか聞く。「コマンドにする」で、同じ内容のコマンドにできる(Claude に貼って相談するときに使える)
 - 右側: 生成のログと、できた絵のサムネイル(クリックで開く)、「この回のフォルダを開く」「出力フォルダ全体を開く」
 - 左端の**タグ置き場**: ブラウザの UI と同じタグ置き場(`my_tags.yaml`)。どちらで足しても両方に出る
   - タグをクリック → 最後に選んだ欄(シーン・服・ネガティブ)に入る。ネガのタグはネガティブ欄へ。もう入っているタグは飛ばす
