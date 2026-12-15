@@ -570,6 +570,18 @@ def _add_missing(text: str, tags: list[str]) -> str:
     return ", ".join(p for p in (text, ", ".join(new)) if p)
 
 
+def helper_tags(ids, r18: bool) -> tuple[list[str], list[str]]:
+    """お助けスイッチ(tags.yaml の helpers)で足す、シーンのタグとネガティブのタグ。"""
+    want = {str(i) for i in ids} if isinstance(ids, list) else set()
+    pos, neg = [], []
+    for h in load_tags().get("helpers", []) or []:
+        if str(h.get("id")) not in want or (h.get("r18") and not r18):
+            continue
+        pos += [t.strip() for t in str(h.get("scene") or "").split(",") if t.strip()]
+        neg += [t.strip() for t in str(h.get("negative") or "").split(",") if t.strip()]
+    return pos, neg
+
+
 def tags_payload(presets_path: Path, hidden_path: Path, labels_path: Path,
                  my_tags_path: Path | None = None) -> dict:
     """タグの辞書とセット。組み込みのセットは、隠したものと、同じ名前の自分のセットがあるものを除く。"""
@@ -956,6 +968,8 @@ def build_args(state: dict, root: Path = ROOT, cid: str | None = None, main: boo
         raise UIError("シーンの欄にタグを1つ以上入れてください。")
     body_pos, body_neg = body_tags(state.get("body"))
     scene = _add_missing(scene, body_pos)
+    help_pos, help_neg = helper_tags(state.get("helpers"), state.get("rating", "r18") == "r18")
+    scene = _add_missing(scene, help_pos)
     safety.check_prompt(scene, "シーン")
     args = ["generate", "-c", f"characters/{cid}"]
     if state.get("rating", "r18") == "r18":
@@ -1044,6 +1058,7 @@ def build_args(state: dict, root: Path = ROOT, cid: str | None = None, main: boo
     in_scene = {_plain(t) for t in scene.split(",")}   # シーンに自分で入れたタグは、ネガティブに入れない
     negative = _add_missing(join_tags(state.get("negative")), [t for t in body_neg if _plain(t) not in in_scene])
     negative = _add_missing(negative, [_plain(t) for t in removed if _plain(t) not in in_scene])   # 外した小物が出ないように
+    negative = _add_missing(negative, [t for t in help_neg if _plain(t) not in in_scene])
     if state.get("avoid_own_outfit", True) and mode in ("nude", "custom", "preset") and char.get("outfit"):
         # 服を替えたときは、そのキャラの普段の服が混ざらないようにネガティブに入れる
         worn = join_tags(state.get("outfit")) if mode == "custom" else \
@@ -1152,6 +1167,7 @@ class Job:
         self.cwd = cwd
         self.proc = None
         self._stop = threading.Event()
+        self.on_done = None   # 終わったときに呼ぶ(予約の次を始める)
         self.env = {**os.environ, "PYTHONUNBUFFERED": "1", "PYTHONIOENCODING": "utf-8",
                     "PYTHONPATH": os.pathsep.join(p for p in (str(ROOT), os.environ.get("PYTHONPATH", "")) if p)}
         threading.Thread(target=self._run_all, daemon=True).start()
@@ -1197,6 +1213,8 @@ class Job:
                 self.failed += 1   # 1 人が失敗しても、次のキャラは続ける
         if self.status == "running":
             self.status = "done" if self.failed == 0 else "error"
+        if self.on_done:
+            self.on_done()
 
     @property
     def current(self) -> str:
@@ -1252,6 +1270,7 @@ class App:
         self.mytags_path = root / "my_tags.yaml"
         self._info_cache: dict[str, tuple[float, dict]] = {}
         self.jobs: dict[str, Job] = {}
+        self.queue: list[dict] = []   # 予約(生成中に押した生成)。{id, label, runs}
         self.lock = threading.Lock()
 
     def tags(self) -> dict:
@@ -1263,16 +1282,60 @@ class App:
     def running(self) -> Job | None:
         return next((j for j in self.jobs.values() if j.status == "running"), None)
 
+    def _start(self, runs) -> Job:
+        base = [self.python, "-m", "illustgen"] + (["--config", self.config] if self.config else [])
+        job = Job([(label, base + args) for label, args in runs], self.root)
+        job.on_done = self._next
+        self.jobs[job.id] = job
+        return job
+
     def start(self, runs) -> Job:
         with self.lock:
             if self.running():
                 raise UIError("いま生成中です。終わるか「止める」を押してから、もう一度押してください。")
             if runs and isinstance(runs[0], str):   # 引数 1 組だけ渡されたとき
                 runs = [("", runs)]
-            base = [self.python, "-m", "illustgen"] + (["--config", self.config] if self.config else [])
-            job = Job([(label, base + args) for label, args in runs], self.root)
-            self.jobs[job.id] = job
-            return job
+            return self._start(runs)
+
+    QUEUE_MAX = 20
+
+    def start_or_queue(self, runs, label: str = "") -> tuple[Job | None, int]:
+        """生成を始める。生成中なら予約に入れる。(始めたジョブ, 予約の何番目か) を返す。"""
+        with self.lock:
+            if not self.running():
+                return self._start(runs), 0
+            if len(self.queue) >= self.QUEUE_MAX:
+                raise UIError(f"予約は {self.QUEUE_MAX} 個までです。終わるのを待つか、予約を消してください。")
+            self.queue.append({"id": uuid.uuid4().hex[:12], "label": label, "runs": runs})
+            return None, len(self.queue)
+
+    def _next(self):
+        """生成が終わったら、予約の先頭を始める。"""
+        with self.lock:
+            if self.queue and not self.running():
+                self._start(self.queue.pop(0)["runs"])
+
+    def queue_info(self) -> list[dict]:
+        return [{"id": q["id"], "label": q["label"], "runs": len(q["runs"])} for q in self.queue]
+
+    def queue_remove(self, qid: str | None = None) -> list[dict]:
+        with self.lock:
+            self.queue = [q for q in self.queue if qid is not None and q["id"] != qid]
+        return self.queue_info()
+
+    def run_command(self, rel: str) -> dict:
+        """その絵を描いたコマンド(フォルダの prompt.txt から)と、その絵の seed。"""
+        f = self.out_file(rel)
+        if not f or f.suffix.lower() not in IMAGE_EXTS:
+            raise UIError("出力フォルダの中の画像を選んでください。")
+        try:
+            line = rerun_line((f.parent / "prompt.txt").read_text(encoding="utf-8", errors="replace"))
+        except OSError:
+            line = ""
+        if not line:
+            raise UIError("この絵のコマンドが見つかりません(prompt.txt がありません)。")
+        m = re.match(r"(\d+)_\d+$", f.stem)
+        return {"command": line, "seed": m.group(1) if m else ""}
 
     def recent(self, cid: str, limit: int = 8) -> list[dict]:
         if not SAFE_NAME.match(cid or ""):
@@ -1459,16 +1522,23 @@ def make_handler(app: App, allowed_hosts: set[str] | None):
                     return self._json(read_yaml_text(app.root, parse_qs(url.query).get("char", [""])[0]))
                 except UIError as e:
                     return self._error(str(e))
+            if path == "/api/queue":
+                return self._json({"queue": app.queue_info()})
+            if path == "/api/run_command":
+                try:
+                    return self._json(app.run_command(parse_qs(url.query).get("rel", [""])[0]))
+                except UIError as e:
+                    return self._error(str(e))
             if path == "/api/recent":
                 cid = parse_qs(url.query).get("char", [""])[0]
                 return self._json({"runs": app.recent(cid)})
             if path == "/api/job/current":   # 画面を開き直したとき・別の機器から開いたとき用
                 job = app.latest()
-                return self._json(job.info(app.out_root) if job else {})
+                return self._json({**job.info(app.out_root), "queue": app.queue_info()} if job else {})
             m = re.fullmatch(r"/api/job/([0-9a-f]+)", path)
             if m:
                 job = app.jobs.get(m.group(1))
-                return self._json(job.info(app.out_root)) if job else self._error("ジョブが見つかりません。", 404)
+                return self._json({**job.info(app.out_root), "queue": app.queue_info()}) if job else self._error("ジョブが見つかりません。", 404)
             if path.startswith("/out/"):
                 f = app.out_file(path[len("/out/"):])
                 if not f:
@@ -1583,6 +1653,8 @@ def make_handler(app: App, allowed_hosts: set[str] | None):
                 if job:
                     job.stop()
                 return self._json({"ok": True})
+            if path in ("/api/queue/remove", "/api/queue/clear"):
+                return self._json({"queue": app.queue_remove(str(state.get("id") or "") if path.endswith("remove") else None)})
             if path not in ("/api/command", "/api/generate"):
                 return self._error("ページが見つかりません。", 404)
             try:
@@ -1595,10 +1667,13 @@ def make_handler(app: App, allowed_hosts: set[str] | None):
             if path == "/api/command":
                 return self._json({"command": commands[0], "commands": commands, "runs": len(runs),
                                    "weighted": weighted_count(state)})
+            label = str(state.get("name") or "").strip() or join_tags(state.get("scene"))[:40]
             try:
-                job = app.start(runs)
+                job, position = app.start_or_queue(runs, f"{state.get('character') or ''}: {label}")
             except UIError as e:
                 return self._error(str(e), 409)
+            if job is None:
+                return self._json({"queued": True, "position": position, "queue": app.queue_info(), "runs": len(runs)})
             return self._json({"id": job.id, "command": commands[0], "runs": len(runs)})
 
     return Handler

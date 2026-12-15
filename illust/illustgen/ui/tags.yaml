@@ -301,3 +301,11 @@ presets:
     scene: "solo focus, completely nude, hetero, 1boy, groping, grabbing from behind, breast grab, nipple tweak, fingering, hand between legs, pussy, female pubic hair, uncensored, faceless male, male body out of frame, standing, from front, blush, half-closed eyes, open mouth, heavy breathing, looking at viewer, cowboy shot, white background, simple background, soft colors"
     no_outfit: true
     negative: "censored, multiple views, (2boys:1.3), male face, oversaturated"
+
+# お助けスイッチ(シーンの上のボタン)。押している間、scene はシーンに、negative はネガティブに足される。
+# r18: true のものは、R18 のときだけ入る。
+helpers:
+  - {id: calm, ja: 色を落ち着かせる, scene: "soft lighting, natural colors", negative: "(oversaturated:1.2), (high contrast:1.1)"}
+  - {id: uncensor, ja: 修正線を消す, scene: "uncensored", negative: "censored, mosaic censoring, bar censor", r18: true}
+  - {id: single, ja: キャラが増えるのを防ぐ, scene: "solo focus", negative: "(multiple girls:1.3), 2girls, clone, multiple views"}
+  - {id: eyes, ja: 目をはっきり描く, scene: "(detailed eyes:1.2), beautiful detailed eyes, eye highlights", negative: "blurry eyes, bad eyes, asymmetrical eyes"}

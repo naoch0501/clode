@@ -312,6 +312,8 @@ details.paste select { max-width: 100%; min-width: 0; padding: 5px 8px; border: 
   </section>
   <section class="panel" id="zonesPanel">
     <h2>組み合わせ</h2>
+    <div class="runs-note">お助けスイッチ(押している間、タグが自動で足されます)</div>
+    <div class="outfit-list" id="helpers"></div>
     <div class="warn" id="warn" hidden></div>
     <div class="zone" data-zone="scene">
       <div class="zone-head"><span class="title">シーン</span><span class="hint">ポーズ・表情・構図など(-s)</span><span class="spacer"></span><button class="btn clear" data-zone="scene">空にする</button></div>
@@ -388,6 +390,10 @@ details.paste select { max-width: 100%; min-width: 0; padding: 5px 8px; border: 
     <h2>今の生成</h2>
     <div class="status" id="status">まだ生成していません。</div>
     <div class="actions"><button class="btn" id="stop2" hidden>止める</button></div>
+    <div id="queueBox" hidden>
+      <div class="regen-row"><label>予約(今の生成が終わったら、上から順に描きます)</label><button class="btn" type="button" id="queueClear">予約を全部消す</button></div>
+      <div id="queueList"></div>
+    </div>
     <div class="regen">
       <div class="runs-note" id="regenNote">② の今の設定で描きます。</div>
       <div class="regen-row"><label>服装</label></div>
@@ -657,7 +663,7 @@ details.paste select { max-width: 100%; min-width: 0; padding: 5px 8px; border: 
 </div>
 <div class="lightbox" id="lightbox">
   <div class="lbwrap"><img alt=""><button class="lbnav" id="lbPrev" aria-label="前の絵">‹</button><button class="lbnav" id="lbNext" aria-label="次の絵">›</button></div>
-  <div class="bar"><span id="lbPos"></span><span id="lbSeed"></span><button class="btn" id="lbStar">★ 見本にする</button><button class="btn" id="lbClose">閉じる</button></div>
+  <div class="bar"><span id="lbPos"></span><span id="lbSeed"></span><button class="btn" id="lbStar">★ 見本にする</button><button class="btn" id="lbCmd">コマンドをコピー</button><button class="btn" id="lbClose">閉じる</button></div>
 </div>
 <div class="toast" id="toast"></div>
 
@@ -679,7 +685,7 @@ const label = (zone, tag) => { const k = tag.toLowerCase(); return MY.get(k) || 
 // 付属の訳の辞書(ui/tag_ja.yaml)だけから出た名前か
 const fromTR = (zone, tag) => { const k = tag.toLowerCase(); return !MY.has(k) && !JA.has(k) && !(zone === "negative" && JA_NEG.has(k)) && TR.has(k); };
 const hasJa = t => /[\u3040-\u30ff\u3400-\u9fff\uff66-\uff9f]/.test(t);
-const S = { scene: [], outfit: [], negative: [], outfitMode: "default", outfitPreset: "", outfitOff: [] };
+const S = { scene: [], outfit: [], negative: [], outfitMode: "default", outfitPreset: "", outfitOff: [], helpers: [] };
 let activeZone = "scene", currentTab = null, jobId = null, pollTimer = null;
 
 function toast(msg) { const t = $("#toast"); t.textContent = msg; t.classList.add("show"); clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove("show"), 1800); }
@@ -1447,7 +1453,7 @@ function buildState() {
     character: $("#character").value, rating: $("#r18").checked ? "r18" : "general",
     scene: S.scene, outfit: S.outfit, negative: S.negative, outfit_mode: S.outfitMode, outfit_preset: S.outfitPreset,
     outfit_off: ["default", "preset"].includes(S.outfitMode) ? outfitOffNow().map(plainTag) : [],
-    body: bodyState(),
+    body: bodyState(), helpers: S.helpers || [],
     hairstyle: $("#hairstyle").value,
     lora: loraName || null, lora_strength: loraName ? ls : null,
     style: styleSel || null,
@@ -1471,11 +1477,12 @@ function saveLocal() {
 function loadLocal(id) {
   fillSelects(); applyDefaults();
   const v = store.get("illustgen-ui:" + id);
-  S.body = {}; S.outfitOff = [];
+  S.body = {}; S.outfitOff = []; S.helpers = [];
   if (v) {
     Object.assign(S, v.S || {});
     if (!S.body || typeof S.body !== "object") S.body = {};
     if (!Array.isArray(S.outfitOff)) S.outfitOff = [];
+    if (!Array.isArray(S.helpers)) S.helpers = [];
     for (const [k, sel] of [["hair", "#hairstyle"], ["lora", "#lora"], ["style", "#style"], ["ls", "#loraStrength"], ["ss", "#styleStrength"], ["cfg", "#cfg"], ["count", "#count"], ["name", "#name"]])
       if (v[k] != null) $(sel).value = v[k];
     if (v.r18 != null) $("#r18").checked = v.r18;
@@ -1490,7 +1497,21 @@ function loadLocal(id) {
 
 // --- コマンドと生成 -------------------------------------------------------
 let cmdTimer = null, lastCommand = "", lastCommands = [];
-function changed() { renderZones(); outputs(); syncRegen(); saveLocal(); clearTimeout(cmdTimer); cmdTimer = setTimeout(refreshCommand, 200); }
+// お助けスイッチ(tags.yaml の helpers)。押している間、サーバーがシーンとネガティブにタグを足す
+function renderHelpers() {
+  const box = $("#helpers"); if (!box) return;
+  const r18 = $("#r18").checked; box.innerHTML = "";
+  for (const h of TAGS.helpers || []) {
+    const b = document.createElement("button"); b.type = "button"; b.textContent = h.ja;
+    const off = h.r18 && !r18;
+    b.disabled = off; b.style.opacity = off ? ".45" : "";
+    b.title = (off ? "R18 のときだけ使えます。 " : "") + [h.scene && "シーン: " + h.scene, h.negative && "ネガティブ: " + h.negative].filter(Boolean).join(" / ");
+    b.setAttribute("aria-pressed", String(S.helpers.includes(h.id)));
+    b.onclick = () => { S.helpers = S.helpers.includes(h.id) ? S.helpers.filter(x => x !== h.id) : [...S.helpers, h.id]; changed(); };
+    box.appendChild(b);
+  }
+}
+function changed() { renderZones(); renderHelpers(); outputs(); syncRegen(); saveLocal(); clearTimeout(cmdTimer); cmdTimer = setTimeout(refreshCommand, 200); }
 async function refreshCommand() {
   const n = [...S.scene, ...S.outfit, ...S.negative].filter(c => Math.abs(c.w - 1) > 1e-6).length + bodyWeighted();
   const warn = $("#warn");
@@ -1508,6 +1529,14 @@ async function refreshCommand() {
 }
 // クリップボードに書く。iPhone(Tailscale の http)では navigator.clipboard が使えないので textarea の方法も使う
 // コピーできたら true。できなかったら、title があればコマンドを見せる画面を開く
+// その絵を描いたコマンドをコピーする(Claude に貼って直してもらうとき用)。欄は変えない
+async function copyRunCommand(rel) {
+  try {
+    const j = await api("/api/run_command?rel=" + encodeURIComponent(rel));
+    const text = "cd ~/clode/illust && " + j.command + (j.seed ? "\n# この絵の seed: " + j.seed : "");
+    await copyText(text, "この絵のコマンドをコピーしました", "この絵のコマンド");
+  } catch (e) { toast(e.message); }
+}
 async function copyText(text, done = "コピーしました", title = "") {
   try { await navigator.clipboard.writeText(text); toast(done); return true; } catch {}
   const ta = document.createElement("textarea"); ta.value = text; ta.setAttribute("readonly", "");
@@ -1537,7 +1566,7 @@ async function copyPresetCommand(p) {
     : { outfit_mode: "default", outfit: [], outfit_preset: "" };
   const st = { ...buildState(), scene: parseTags(p.scene), negative: parseTags(p.negative || ""), ...outfit,
     outfit_off: [], body: {}, hairstyle: "", lora: null, lora_strength: null, style: null, style_strength: null, cfg: null,
-    seed: "", name: p.ja, also: [], repeat: 1, compare: null, avoid_own_outfit: false };
+    seed: "", name: p.ja, also: [], repeat: 1, compare: null, avoid_own_outfit: false, helpers: [] };
   try {
     const j = await api("/api/command", st);
     copyText(`# セット「${p.ja}」\n` + (j.commands || [j.command]).join("\n"), `「${p.ja}」のコマンドをコピーしました`, `「${p.ja}」のコマンド`);
@@ -1642,14 +1671,33 @@ async function generate() {
   }
   try {
     const j = await api("/api/generate", buildState());
+    if (j.queued) { renderQueue(j.queue); toast(`予約しました(${j.position} 番目)`); return; }
     jobId = j.id; running(true);
     $("#status").textContent = j.runs > 1 ? `生成を始めました(全部で ${j.runs} 回)…` : "生成を始めました…"; $("#log").hidden = false; $("#log").textContent = ""; $("#grid").innerHTML = ""; $("#grid").classList.remove("grouped");
     showView("result");
     poll();
   } catch (e) { $("#err").textContent = e.message; toast("生成できませんでした: " + e.message); }
 }
+let isRunning = false, queueLen = 0;
+function genLabels() {
+  const q = isRunning ? `予約する${queueLen ? "(待ち " + queueLen + ")" : ""}` : "";
+  $("#generate").textContent = q || "生成"; $("#regen").textContent = q ? "この設定で" + q : "この設定で生成";
+}
+function renderQueue(list) {
+  list = list || []; queueLen = list.length; genLabels();
+  $("#queueBox").hidden = !list.length;
+  const box = $("#queueList"); box.innerHTML = "";
+  list.forEach((q, i) => {
+    const row = document.createElement("div"); row.className = "regen-row";
+    const name = document.createElement("label"); name.textContent = `${i + 1}. ${q.label}${q.runs > 1 ? "(" + q.runs + " 回)" : ""}`;
+    const del = document.createElement("button"); del.className = "btn"; del.type = "button"; del.textContent = "✕"; del.title = "この予約を消す";
+    del.onclick = async () => { try { renderQueue((await api("/api/queue/remove", { id: q.id })).queue); } catch (e) { toast(e.message); } };
+    row.append(name, del); box.appendChild(row);
+  });
+}
 function running(on, badge) {
-  $("#generate").disabled = on; $("#regen").disabled = on; $("#stop").hidden = !on; $("#stop2").hidden = !on;
+  isRunning = on; genLabels();   // 生成中も押せる(押すと予約に入る)
+  $("#stop").hidden = !on; $("#stop2").hidden = !on;
   $("#runBadge").hidden = !on || !badge; if (badge) $("#runBadge").textContent = badge;
 }
 async function poll() {
@@ -1657,6 +1705,7 @@ async function poll() {
   if (!jobId) return;
   try {
     const j = await api("/api/job/" + jobId);
+    renderQueue(j.queue);
     $("#log").textContent = j.log.join("\n"); $("#log").scrollTop = 1e9;
     if (j.groups && j.groups.length > 1) showGroups(j.groups, $("#grid")); else showImages(j.images, $("#grid"));
     const who = j.steps > 1 ? `${j.step}/${j.steps} 回目 ${j.current} ` : "";
@@ -1674,6 +1723,11 @@ async function poll() {
     if (j.status === "running") { running(true, j.total ? `${j.done}/${j.total}` : "…"); pollTimer = setTimeout(poll, 1500); return; }
   } catch (e) { $("#status").textContent = e.message; }
   running(false); jobId = null; loadRecent();
+  try {   // 予約があれば、次の生成が始まっているので、続けてそれを追う
+    const n = await api("/api/job/current");
+    renderQueue(n.queue);
+    if (n.id && n.status === "running") { jobId = n.id; running(true); $("#grid").innerHTML = ""; pollTimer = setTimeout(poll, 800); }
+  } catch {}
   try { META = { ...META, ...(await api("/api/meta")) }; renderCharCards(); renderHeader(); galKey = ""; queueGallery(); } catch {}
 }
 function fmtTime(sec) {
@@ -1686,6 +1740,7 @@ async function attachRunning() {
   // ほかの機器や、前に開いていた画面で始めた生成があれば、その様子を表示する
   try {
     const j = await api("/api/job/current");
+    renderQueue(j.queue);
     if (j.id && j.status === "running") {
       jobId = j.id; running(true); $("#log").hidden = false;
       poll();
@@ -1845,6 +1900,7 @@ function openLightbox(rel, seed, fig) {
   $("#lbSeed").textContent = seed ? "seed " + seed : "";
   $("#lbStar").textContent = SAMPLES.has(rel) ? "★ 見本から外す" : "☆ 見本にする";
   $("#lbStar").onclick = () => toggleSample(rel);
+  $("#lbCmd").onclick = () => copyRunCommand(rel);
   lb.classList.add("open");
 }
 
@@ -2150,6 +2206,7 @@ async function init() {
   $("#edReload").onclick = () => { if (!edDirty || confirm("変更を捨てて読み直しますか？")) { edDirty = false; openEditor(); } };
   $("#edClose").onclick = closeEditor; $("#edText").addEventListener("input", () => { edDirty = true; });
   $("#copy").onclick = copyCommand; $("#generate").onclick = generate; $("#stop").onclick = stopJob;
+  $("#queueClear").onclick = async () => { try { renderQueue((await api("/api/queue/clear", {})).queue); toast("予約を全部消しました"); } catch (e) { toast(e.message); } };
   $("#lbClose").onclick = () => $("#lightbox").classList.remove("open");
   $("#copyClose").onclick = () => $("#copyDlg").classList.remove("open");
   $("#copyAgain").onclick = () => {

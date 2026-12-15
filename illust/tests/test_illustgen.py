@@ -1476,3 +1476,61 @@ def test_cli_translate(tmp_path, monkeypatch, capsys):
     main(["translate", "--to", "ja", "--file", str(f)])
     lines = capsys.readouterr().out.splitlines()
     assert lines[:2] == ["W\tblush\t赤面\tdict", "W\tchibi\tchibi\tnone"] and lines[2].startswith("NOTE\t")
+
+
+def test_ui_helper_switches(tmp_path):
+    from illustgen import ui
+    root = ui_root(tmp_path)
+    st = {"character": "suu", "scene": [{"tag": "sitting", "w": 1}, {"tag": "uncensored", "w": 1}],
+          "negative": [{"tag": "censored", "w": 1.2}], "helpers": ["calm", "uncensor", "nope"], "rating": "r18"}
+    args = ui.build_args(st, root)
+    scene, neg = args[args.index("-s") + 1], args[args.index("--negative") + 1]
+    assert "natural colors" in scene and scene.count("uncensored") == 1
+    assert "(oversaturated:1.2)" in neg and "bar censor" in neg and neg.count("censored") == 1   # もうあるタグは重ねない
+    args = ui.build_args({**st, "scene": [{"tag": "sitting", "w": 1}], "negative": [], "rating": "general"}, root)
+    assert "uncensored" not in args[args.index("-s") + 1] and "bar censor" not in args[args.index("--negative") + 1]
+    args = ui.build_args({"character": "suu", "scene": [{"tag": "sitting", "w": 1}]}, root)
+    assert "natural colors" not in args[args.index("-s") + 1]
+    assert [h["id"] for h in ui.load_tags()["helpers"]] == ["calm", "uncensor", "single", "eyes"]
+
+
+def test_ui_run_command(tmp_path):
+    from illustgen import ui
+    out = tmp_path / "out"
+    _run(out, "suu", "20260101-000000_a", "generate -c characters/suu -r r18 -s 'smile, bed'")
+    app = ui.App(root=ui_root(tmp_path), out_dir=out)
+    img = sorted((out / "suu/20260101-000000_a").glob("*.png"))[0]
+    info = app.run_command(f"suu/20260101-000000_a/{img.name}")
+    assert info["command"].startswith("python -m illustgen generate -c characters/suu") and "smile, bed" in info["command"]
+    assert info["seed"] == img.stem.split("_")[0]
+    with pytest.raises(ui.UIError):
+        app.run_command("../secret.png")
+    (out / "suu/x").mkdir()
+    png(out / "suu/x/1_0.png")
+    with pytest.raises(ui.UIError):
+        app.run_command("suu/x/1_0.png")
+
+
+def test_ui_queue(tmp_path):
+    import time
+    from illustgen import ui
+    root = ui_root(tmp_path)
+    fake = tmp_path / "fakepy.sh"
+    fake.write_text("#!/bin/sh\nsleep 0.4\necho done\n")
+    fake.chmod(0o755)
+    app = ui.App(root=root, python=str(fake), out_dir=tmp_path / "out")
+    runs = [("suu", ["generate"])]
+    job, pos = app.start_or_queue(runs, "a")
+    assert job is not None and pos == 0
+    assert app.start_or_queue(runs, "b") == (None, 1)
+    assert app.start_or_queue(runs, "c") == (None, 2)
+    assert [q["label"] for q in app.queue_info()] == ["b", "c"]
+    assert [q["label"] for q in app.queue_remove(app.queue_info()[1]["id"])] == ["b"]
+    for _ in range(100):   # a が終わると b が始まり、予約は空になる
+        if len(app.jobs) == 2 and not app.running():
+            break
+        time.sleep(0.1)
+    assert len(app.jobs) == 2 and not app.queue and all(j.status == "done" for j in app.jobs.values())
+    app.start_or_queue(runs, "d")
+    app.start_or_queue(runs, "e")
+    assert app.queue_remove() == []
