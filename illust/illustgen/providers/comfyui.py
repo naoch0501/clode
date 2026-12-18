@@ -48,6 +48,7 @@ def _fill(obj, values: dict):
 
 
 class ComfyUIProvider:
+    DOWN_LIMIT = 60   # ComfyUI につながらない状態が、この秒数続いたら止める
     def __init__(self, url: str, api_key: str | None = None, timeout: int = 600, **_):
         self.url = url.rstrip("/")
         self.timeout = timeout
@@ -90,8 +91,26 @@ class ComfyUIProvider:
         prompt_id = r.json()["prompt_id"]
 
         deadline = time.time() + self.timeout
+        busy_said = False
+        down_since = None
         while time.time() < deadline:
-            h = self.session.get(f"{self.url}/history/{prompt_id}", timeout=30)
+            # 動画などの重い処理の間は、ComfyUI がしばらく返事をしないことがある。あきらめずに待つ
+            try:
+                h = self.session.get(f"{self.url}/history/{prompt_id}", timeout=60)
+            except requests.exceptions.Timeout:
+                if not busy_said:
+                    print("  ComfyUI が重くて返事がありません。終わるまで待ちます…", flush=True)
+                    busy_said = True
+                down_since = None
+                continue
+            except requests.exceptions.ConnectionError:
+                down_since = down_since or time.time()
+                if time.time() - down_since > self.DOWN_LIMIT:
+                    raise RuntimeError("ComfyUI につながらなくなりました(止まったようです)。ComfyUI の画面に "
+                                       "Killed や out of memory が出ていないか確認してください。") from None
+                time.sleep(5)
+                continue
+            down_since = None
             h.raise_for_status()
             entry = h.json().get(prompt_id)
             if entry:

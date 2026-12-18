@@ -1758,3 +1758,34 @@ def test_video_save_lines_are_plain_paths(tmp_path, capsys):
     main(["--config", str(tmp_path / "none.yaml"), "gif", "-i", str(mp4)])
     lines = [ln for ln in capsys.readouterr().out.splitlines() if ln.startswith("保存:")]
     assert lines and all(Path(ln.split("保存:", 1)[1].strip()).is_file() for ln in lines)
+
+
+def test_comfy_run_waits_when_busy(monkeypatch):
+    """ComfyUI が重くて返事をしないときは、あきらめずに待つ。つながらないままなら止める。"""
+    import requests
+    from illustgen.providers.comfyui import ComfyUIProvider
+    p = ComfyUIProvider("http://comfy", timeout=100)
+    calls = []
+
+    class R:
+        status_code = 200
+        def __init__(self, j): self._j = j
+        def json(self): return self._j
+        def raise_for_status(self): pass
+    p.session.post = lambda *a, **k: R({"prompt_id": "abc"})
+
+    def get(url, **k):
+        calls.append(url)
+        if len(calls) <= 2:
+            raise requests.exceptions.ReadTimeout()
+        return R({"abc": {"status": {"completed": True}, "outputs": {}}})
+    p.session.get = get
+    monkeypatch.setattr("illustgen.providers.comfyui.time.sleep", lambda s: None)
+    assert p.run({}) == [] and len(calls) == 3
+
+    def down(url, **k):
+        raise requests.exceptions.ConnectionError()
+    p.session.get = down
+    p.DOWN_LIMIT = -1
+    with pytest.raises(RuntimeError, match="つながらなく"):
+        p.run({})
