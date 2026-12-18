@@ -106,7 +106,8 @@ class ComfyUIProvider:
     def _collect(self, entry: dict) -> list[bytes]:
         images = []
         for node_out in entry.get("outputs", {}).values():
-            for img in node_out.get("images", []):
+            files = [*node_out.get("images", []), *node_out.get("videos", []), *node_out.get("gifs", [])]
+            for img in files:
                 if img.get("type") != "output":
                     continue
                 r = self.session.get(f"{self.url}/view", params=img, timeout=120)

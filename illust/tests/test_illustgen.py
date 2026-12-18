@@ -1534,3 +1534,134 @@ def test_ui_queue(tmp_path):
     app.start_or_queue(runs, "d")
     app.start_or_queue(runs, "e")
     assert app.queue_remove() == []
+
+
+# --- 動画 -----------------------------------------------------------------------
+def test_video_size_and_frames():
+    from illustgen import video
+    assert video.video_size(832, 1216) == (576, 832)
+    assert video.video_size(1216, 832) == (832, 576)
+    assert video.video_size(1024, 1024, 640) == (640, 640)
+    assert video.frame_count(3) == 73 and video.frame_count(2) == 49 and video.frame_count(5) == 121
+    assert all((video.frame_count(s) - 1) % 4 == 0 for s in (1, 1.5, 2.2, 8))
+
+
+class FakeComfyVideo(FakeComfy):
+    received = {}
+    paths = []
+
+    def do_POST(self):
+        FakeComfyVideo.paths.append(self.path)
+        data = self.rfile.read(int(self.headers.get("Content-Length") or 0))
+        if self.path == "/upload/image":
+            self._json({"name": "start.png", "subfolder": "", "type": "input"})
+        elif self.path == "/prompt":
+            FakeComfyVideo.received["prompt"] = json.loads(data)["prompt"]
+            self._json({"prompt_id": "abc"})
+        else:
+            self._json({})
+
+    def do_GET(self):
+        if self.path.startswith("/history/abc"):
+            self._json({"abc": {"status": {"status_str": "success", "completed": True},
+                                "outputs": {"12": {"images": [{"filename": "v.mp4", "subfolder": "illustgen", "type": "output"}],
+                                                   "animated": [True]}}}})
+        elif self.path.startswith("/view"):
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(b"\x00\x00\x00\x18ftypmp42" + b"\x00" * 32)
+
+
+def _video_cfg(tmp_path, port):
+    cfg = __import__("yaml").safe_load((ROOT / "config.example.yaml").read_text())
+    cfg["comfyui"]["url"] = f"http://127.0.0.1:{port}"
+    p = tmp_path / "config.yaml"
+    p.write_text(json.dumps(cfg))
+    return p
+
+
+@pytest.mark.parametrize("rating", ["general", "r18"])
+def test_video_end_to_end(tmp_path, rating):
+    server = HTTPServer(("127.0.0.1", 0), FakeComfyVideo)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    FakeComfyVideo.paths = []
+    d = _run(tmp_path / "out", "suu", "20260101-000000_a", f"generate -c characters/suu -r {rating} -s smile", n=1)
+    Image.new("RGB", (832, 1216), "white").save(d / "7_0.png")
+    try:
+        main(["--config", str(_video_cfg(tmp_path, server.server_port)), "video", "-i", str(d / "7_0.png"),
+              "-m", "she waves  her hand", "--seed", "5"])
+    finally:
+        server.shutdown()
+    wf = FakeComfyVideo.received["prompt"]
+    assert "/free" in FakeComfyVideo.paths
+    lat = wf["8"]["inputs"]
+    assert (lat["width"], lat["height"], lat["length"]) == (576, 832, 73)
+    assert wf["5"]["inputs"]["image"] == "start.png" and wf["9"]["inputs"]["seed"] == 5
+    assert wf["1"]["inputs"]["unet_name"] == "wan2.2_ti2v_5B_fp16.safetensors"
+    pos, neg = wf["6"]["inputs"]["text"], wf["7"]["inputs"]["text"]
+    assert "she waves her hand" in pos and "adult" in pos and "loli" in neg and "scared" in neg
+    assert ("nsfw" in pos) == (rating == "r18") and ("nude" in neg) == (rating == "general")
+    mp4 = d / "7_0_video_5.mp4"
+    assert mp4.read_bytes()[4:8] == b"ftyp"
+    assert "--seed 5" in (d / "video.txt").read_text(encoding="utf-8")
+
+
+def test_video_blocked_motion(tmp_path):
+    d = _run(tmp_path / "out", "suu", "a", "generate -c x -s smile", n=1)
+    with pytest.raises(SystemExit, match="安全チェック"):
+        main(["--config", str(_video_cfg(tmp_path, 1)), "video", "-i", str(d / "0_0.png"), "-m", "a loli waves"])
+
+
+def test_ui_video(tmp_path):
+    import urllib.request
+    import urllib.error
+    from illustgen import ui
+    out = tmp_path / "out"
+    d = _run(out, "suu", "20260101-000000_a", "generate -c characters/suu -s smile", n=1)
+    (d / "0_0_video_1.mp4").write_bytes(bytes(range(100)))
+    fake = tmp_path / "fakepy.sh"
+    fake.write_text("#!/bin/sh\nsleep 0.3\necho done\n")
+    fake.chmod(0o755)
+    app = ui.App(root=ui_root(tmp_path), python=str(fake), out_dir=out)
+    label, args = app.video_run({"rel": "suu/20260101-000000_a/0_0.png", "motion": " she  smiles ", "seconds": 2})
+    assert args == ["video", "-i", str((d / "0_0.png").resolve()), "-m", "she smiles", "--seconds", "2"]
+    for bad in ({"rel": "../x.png", "motion": "smile"}, {"rel": "suu/20260101-000000_a/0_0.png", "motion": ""},
+                {"rel": "suu/20260101-000000_a/0_0_video_1.mp4", "motion": "smile"},
+                {"rel": "suu/20260101-000000_a/0_0.png", "motion": "smile", "seconds": 20}):
+        with pytest.raises(ui.UIError):
+            app.video_run(bad)
+    with pytest.raises(safety.SafetyError):
+        app.video_run({"rel": "suu/20260101-000000_a/0_0.png", "motion": "loli"})
+    assert "suu/20260101-000000_a/0_0_video_1.mp4" in app.recent("suu")[0]["images"]
+
+    httpd = ui.ThreadingHTTPServer(("127.0.0.1", 0), ui.make_handler(app, {"127.0.0.1"}))
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    base = f"http://127.0.0.1:{httpd.server_port}"
+    try:
+        req = urllib.request.Request(base + "/api/video", data=json.dumps(
+            {"rel": "suu/20260101-000000_a/0_0.png", "motion": "she smiles"}).encode(), headers={"Content-Type": "application/json"})
+        j = json.loads(urllib.request.urlopen(req).read())
+        assert j["id"] and "--seconds 3" in j["command"]
+        j2 = json.loads(urllib.request.urlopen(urllib.request.Request(req.full_url, data=req.data, headers=req.headers)).read())
+        assert j2["queued"] and j2["position"] == 1
+        url = base + "/out/suu/20260101-000000_a/0_0_video_1.mp4"
+        r = urllib.request.urlopen(urllib.request.Request(url, headers={"Range": "bytes=10-19"}))
+        assert r.status == 206 and r.headers["Content-Range"] == "bytes 10-19/100" and r.read() == bytes(range(10, 20))
+        assert r.headers["Content-Type"] == "video/mp4"
+        r = urllib.request.urlopen(urllib.request.Request(url, headers={"Range": "bytes=-5"}))
+        assert r.read() == bytes(range(95, 100))
+        r = urllib.request.urlopen(url)
+        assert r.status == 200 and len(r.read()) == 100 and r.headers["Accept-Ranges"] == "bytes"
+        with pytest.raises(urllib.error.HTTPError) as e:
+            urllib.request.urlopen(urllib.request.Request(url, headers={"Range": "bytes=200-"}))
+        assert e.value.code == 416
+    finally:
+        httpd.shutdown()
+        app.queue_remove()
+
+
+def test_ui_motions_safe():
+    from illustgen import ui
+    for m in ui.load_tags()["motions"]:
+        safety.check_prompt(m["text"])
+        assert m["ja"] and m["text"]

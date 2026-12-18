@@ -35,6 +35,9 @@ UI_DIR = PKG / "ui"
 LORA_DIR = ROOT.parent / "ComfyUI" / "models" / "loras"
 SAFE_NAME = re.compile(r"^[A-Za-z0-9_.\-]+$")
 IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".webp"}
+VIDEO_EXTS = {".mp4", ".webm"}
+mimetypes.add_type("video/mp4", ".mp4")
+mimetypes.add_type("video/webm", ".webm")
 APP_FILES = {"/manifest.webmanifest": "application/manifest+json", "/icon-180.png": "image/png",
              "/icon-512.png": "image/png"}
 
@@ -1345,7 +1348,7 @@ class App:
             return []
         out = []
         for d in sorted((p for p in base.iterdir() if p.is_dir()), reverse=True)[:limit]:
-            imgs = sorted(p for p in d.iterdir() if p.suffix.lower() in IMAGE_EXTS)
+            imgs = sorted(p for p in d.iterdir() if p.suffix.lower() in IMAGE_EXTS | VIDEO_EXTS)
             out.append({"folder": d.relative_to(self.out_root).as_posix(),
                         "images": [p.relative_to(self.out_root).as_posix() for p in imgs]})
         return out
@@ -1447,7 +1450,21 @@ class App:
             p.relative_to(self.out_root.resolve())
         except ValueError:
             return None
-        return p if p.is_file() and p.suffix.lower() in IMAGE_EXTS | {".txt"} else None
+        return p if p.is_file() and p.suffix.lower() in IMAGE_EXTS | VIDEO_EXTS | {".txt"} else None
+
+    def video_run(self, state: dict) -> tuple[str, list[str]]:
+        """「動画にする」の引数。絵は出力フォルダの中のものだけ。"""
+        rel = str(state.get("rel") or "")
+        f = self.out_file(rel)
+        if not f or f.suffix.lower() not in IMAGE_EXTS:
+            raise UIError("出力フォルダの中の絵を選んでください。")
+        motion = " ".join(str(state.get("motion") or "").split())
+        if not motion:
+            raise UIError("動きを選ぶか、書いてください。")
+        safety.check_prompt(motion, "motion")
+        seconds = _num(state.get("seconds"), 1, 8, float, "秒数") or 3
+        return (f"動画: {f.parent.name}/{f.name}",
+                ["video", "-i", str(f), "-m", motion, "--seconds", f"{seconds:g}"])
 
 
 def make_handler(app: App, allowed_hosts: set[str] | None):
@@ -1467,6 +1484,36 @@ def make_handler(app: App, allowed_hosts: set[str] | None):
             self.send_response(code)
             self.send_header("Content-Type", ctype)
             self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.end_headers()
+            self.wfile.write(body)
+
+        def _send_range(self, f: Path, ctype: str):
+            data = f.read_bytes()
+            size = len(data)
+            m = re.fullmatch(r"bytes=(\d*)-(\d*)", (self.headers.get("Range") or "").strip())
+            if not m or (not m.group(1) and not m.group(2)):
+                self.send_response(200)
+                start, end = 0, size - 1
+            else:
+                if m.group(1):
+                    start = int(m.group(1))
+                    end = min(int(m.group(2)), size - 1) if m.group(2) else size - 1
+                else:   # bytes=-N(最後の N バイト)
+                    start, end = max(0, size - int(m.group(2))), size - 1
+                if start >= size or start > end:
+                    self.send_response(416)
+                    self.send_header("Content-Range", f"bytes */{size}")
+                    self.send_header("Content-Length", "0")
+                    self.end_headers()
+                    return
+                self.send_response(206)
+                self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
+            body = data[start:end + 1]
+            self.send_header("Content-Type", ctype)
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Accept-Ranges", "bytes")
             self.send_header("Cache-Control", "no-store")
             self.send_header("X-Content-Type-Options", "nosniff")
             self.end_headers()
@@ -1546,6 +1593,8 @@ def make_handler(app: App, allowed_hosts: set[str] | None):
                 ctype = mimetypes.guess_type(f.name)[0] or "application/octet-stream"
                 if ctype.startswith("text/"):
                     ctype += "; charset=utf-8"
+                if f.suffix.lower() in VIDEO_EXTS:   # iPhone の Safari は、一部ずつ読めないと動画を再生しない
+                    return self._send_range(f, ctype)
                 return self._send(200, f.read_bytes(), ctype)
             return self._error("ページが見つかりません。", 404)
 
@@ -1655,6 +1704,17 @@ def make_handler(app: App, allowed_hosts: set[str] | None):
                 return self._json({"ok": True})
             if path in ("/api/queue/remove", "/api/queue/clear"):
                 return self._json({"queue": app.queue_remove(str(state.get("id") or "") if path.endswith("remove") else None)})
+            if path == "/api/video":
+                try:
+                    label, args = app.video_run(state)
+                    job, position = app.start_or_queue([(label, args)], label)
+                except UIError as e:
+                    return self._error(str(e))
+                except safety.SafetyError as e:
+                    return self._error(f"[安全チェック] {e}")
+                if job is None:
+                    return self._json({"queued": True, "position": position, "queue": app.queue_info()})
+                return self._json({"id": job.id, "command": command_text(args)})
             if path not in ("/api/command", "/api/generate"):
                 return self._error("ページが見つかりません。", 404)
             try:

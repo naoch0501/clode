@@ -389,6 +389,37 @@ cp ~/clode/illust/windows/*.bat "$(wslpath "$(cmd.exe /c 'echo %USERPROFILE%' 2>
 
 タグの辞書は `illustgen/ui/tags.yaml`。日本語名とタグを足せば画面に出る。
 
+## 5e. 描いた絵を動画にする(video)
+
+描いた絵 1 枚と、動きを書いた英語の文から、約 3 秒の動画(mp4)を作ります。モデルは Wan 2.2 TI2V 5B です(VRAM 16GB に入ります)。
+
+### 準備(最初の 1 回)
+ComfyUI を止めてから、次を実行します。ComfyUI を新しくして、動画のモデル(合計 約 18GB)を入れます。途中で止まっても、もう一度実行すれば続きから取ります。
+```bash
+cd ~/clode && bash scripts/05_install_wan_video.sh
+```
+終わったら、ComfyUI と UI を立ち上げ直します。
+
+### コマンドで作る
+```bash
+cd ~/clode/illust && python -m illustgen video -i outputs/<キャラ>/<フォルダ>/123_0.png -m "she smiles and waves her hand at the viewer"
+```
+- 動画は、元の絵と同じフォルダに `123_0_video_<seed>.mp4` で保存されます。作ったコマンドは同じフォルダの `video.txt` に残ります。
+- 一般 / R18 は、元の絵のフォルダの `prompt.txt` から自動で決まります(`-r r18` で指定もできます)。
+- `--seconds 2`(短いほど早く、崩れにくい。1〜8)、`--seed 番号`、`--steps 20`、`--cfg 5`。
+- 大きさは、元の絵の縦横比のまま、長い辺が 832 になります(832×1216 の絵 → 576×832)。
+- 1 本に数分〜十数分かかります。初めての 1 本は、モデルの読み込みで特に長くかかります。
+
+### 画面(UI)で作る
+プレビュー(絵を押して大きくした画面)の「🎬 動画にする」を押します。動きのボタン(まばたきして微笑む・手を振る など)を選ぶか、英語で書いて、長さ(2 / 3 / 5 秒)を選んで「作る」を押します。
+生成中なら予約に入ります。できた動画は、結果と「最近の結果」に ▶ の印付きで並び、押すと再生します。
+動きのボタンは `illustgen/ui/tags.yaml` の `motions:` で増やせます(🔞 の付いたものは R18 の絵だけで押せます)。
+
+### うまくいかないとき
+- `out of memory`(VRAM が足りない): `--seconds 2` にする。それでもだめなら、`config.yaml` の `video:` に `long_side: 640` を書くか、ComfyUI を `bash scripts/comfyui.sh --lowvram` で立ち上げる。
+- 「ComfyUI がワークフローを拒否しました」で `Wan22ImageToVideoLatent` などが出る: ComfyUI が古いので、`05_install_wan_video.sh` をもう一度実行する。
+- 動きが小さい・崩れる: 動きの文を 1 つの動作だけにする(「手を振る」と「振り向く」を同時に頼まない)。
+
 ## 6. 画像の一部だけ直す(インペイント)
 
 ComfyUI の画面で使うワークフローを用意しています(illustgen の安全チェックは通らないので、
@@ -424,6 +455,7 @@ ComfyUI の画面で使うワークフローを用意しています(illustgen �
 | `workflows/inpaint_crop.json` / `inpaint_crop_lora.json` | 塗った周りだけ切り出して描き直すインペイント(大きい画像向け) |
 | `workflows/inpaint_crop_lora_style.json` | 上に画風 LoRA も加えた版。画風を付けて生成した画像を直すとき、絵柄を合わせられる |
 | `workflows/sdxl_txt2img.json` | 参考画像なしのワークフロー |
+| `illustgen/video.py` / `workflows/wan22_i2v.json` | 描いた絵を動画にする(Wan 2.2 TI2V 5B) |
 | `tests/` | `python -m pytest tests` |
 
 ワークフローは ComfyUI の「API 形式で保存」と同じ形式で、`"{{positive}}"` のようなプレースホルダが値に置き換わります。

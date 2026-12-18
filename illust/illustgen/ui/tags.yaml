@@ -309,3 +309,14 @@ helpers:
   - {id: uncensor, ja: 修正線を消す, scene: "uncensored", negative: "censored, mosaic censoring, bar censor", r18: true}
   - {id: single, ja: キャラが増えるのを防ぐ, scene: "solo focus", negative: "(multiple girls:1.3), 2girls, clone, multiple views"}
   - {id: eyes, ja: 目をはっきり描く, scene: "(detailed eyes:1.2), beautiful detailed eyes, eye highlights", negative: "blurry eyes, bad eyes, asymmetrical eyes"}
+
+# 「動画にする」の動きのボタン(text は英語の文。r18: true は R18 の絵だけで押せる)
+motions:
+  - {ja: まばたきして微笑む, text: "she blinks slowly and smiles softly at the viewer"}
+  - {ja: 手を振る, text: "she smiles and waves her hand at the viewer"}
+  - {ja: 髪が風になびく, text: "a gentle breeze blows, her hair and clothes sway softly, she looks at the viewer"}
+  - {ja: 振り向く, text: "she turns her head toward the viewer and smiles"}
+  - {ja: ウインク, text: "she winks at the viewer and smiles playfully"}
+  - {ja: 息づかい, text: "she breathes gently, her chest rises and falls, subtle natural motion"}
+  - {ja: 胸が揺れる, text: "her breasts bounce and jiggle softly as she moves, she smiles at the viewer", r18: true}
+  - {ja: 腰を振る, text: "she sways her hips slowly and seductively, looking at the viewer with a smile", r18: true}

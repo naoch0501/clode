@@ -11,7 +11,7 @@ from pathlib import Path
 
 import yaml
 
-from . import audit, duo, lora, safety
+from . import audit, duo, lora, safety, video
 from .character import Character, ConfigFileError
 from .providers import PROVIDERS
 
@@ -494,6 +494,10 @@ lora:
 """)
 
 
+def cmd_video(args, cfg) -> None:
+    video.cmd_video(args, cfg, make_provider, _rerun_line)
+
+
 def cmd_ui(args, cfg) -> None:
     from . import ui
     ui.serve(args.host, args.port, config=args.config)
@@ -622,6 +626,17 @@ def main(argv=None) -> None:
     p.add_argument("--cfg", type=float)
     p.add_argument("--checkpoint")
     p.set_defaults(func=cmd_duo)
+
+    p = sub.add_parser("video", help="描いた絵を動画にする（Wan 2.2。先に scripts/05_install_wan_video.sh）")
+    p.add_argument("-i", "--image", required=True, help="動画にする絵（outputs/ の中の png）")
+    p.add_argument("-m", "--motion", required=True, help="動き（英語の文。例: she smiles and waves her hand）")
+    p.add_argument("--seconds", type=float, default=3, help="長さ（秒）。1〜8、おすすめは 3")
+    p.add_argument("-r", "--rating", choices=["general", "r18"],
+                   help="省略時は、元の絵の prompt.txt から読む")
+    p.add_argument("--seed", type=int)
+    p.add_argument("--steps", type=int, help="既定 20")
+    p.add_argument("--cfg", type=float, help="既定 5")
+    p.set_defaults(func=cmd_video)
 
     p = sub.add_parser("ui", help="画面でプロンプトを組み立てて生成する（ブラウザで開く）")
     p.add_argument("--host", default="127.0.0.1",

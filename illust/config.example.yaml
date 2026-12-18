@@ -39,3 +39,16 @@ ratings:
 
 output_dir: outputs
 audit_log: outputs/audit.jsonl
+
+# 描いた絵を動画にする（python -m illustgen video / UI の「動画にする」）
+# 先に  bash ../scripts/05_install_wan_video.sh  でモデルを入れる。この欄がなくても、下の値で動く
+video:
+  workflow: workflows/wan22_i2v.json
+  model: wan2.2_ti2v_5B_fp16.safetensors          # ComfyUI/models/diffusion_models/
+  vae: wan2.2_vae.safetensors                     # ComfyUI/models/vae/
+  text_encoder: umt5_xxl_fp8_e4m3fn_scaled.safetensors   # ComfyUI/models/text_encoders/
+  fps: 24
+  steps: 20
+  cfg: 5.0
+  long_side: 832      # 動画の長い辺。VRAM が足りないときは 640 に下げる
+  timeout: 3600       # 1 本を待つ秒数
