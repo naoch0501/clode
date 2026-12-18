@@ -1665,3 +1665,96 @@ def test_ui_motions_safe():
     for m in ui.load_tags()["motions"]:
         safety.check_prompt(m["text"])
         assert m["ja"] and m["text"]
+
+
+def _real_mp4(path: Path, frames: int = 24, size=(96, 144)) -> Path:
+    av = pytest.importorskip("av")
+    import numpy as np
+    c = av.open(str(path), "w")
+    st = c.add_stream("h264", rate=24)
+    st.codec_context.width, st.codec_context.height = size
+    st.codec_context.pix_fmt = "yuv420p"
+    for i in range(frames):
+        a = np.zeros((size[1], size[0], 3), np.uint8)
+        a[:, :] = (200, 100, 150)
+        a[i * size[1] // frames:(i + 1) * size[1] // frames, :] = (255, 255, 255)   # 毎コマ、白い帯が下へ動く
+        for pk in st.encode(av.VideoFrame.from_ndarray(a, format="rgb24")):
+            c.mux(pk)
+    for pk in st.encode():
+        c.mux(pk)
+    c.close()
+    return path
+
+
+def test_make_gif(tmp_path):
+    from illustgen import video
+    mp4 = _real_mp4(tmp_path / "a_video_1.mp4", frames=24, size=(96, 144))
+    out = video.make_gif(mp4, fps=12, long_side=72)
+    assert out == tmp_path / "a_video_1.gif"
+    with Image.open(out) as im:
+        assert im.n_frames == 12 + 10          # 12 コマ + 戻り(端を除く 10 コマ)
+        assert im.info["loop"] == 0 and im.info["duration"] == 80   # GIF は 10ms 単位
+        assert max(im.size) == 72 and im.size == (48, 72)
+    out2 = video.make_gif(mp4, out=tmp_path / "b.gif", fps=24, pingpong=False)
+    with Image.open(out2) as im:
+        assert im.n_frames == 24 and im.size == (96, 144)   # 元より大きくはしない
+    with pytest.raises(SystemExit):
+        video.make_gif(mp4, fps=60)
+
+
+def test_gif_command(tmp_path, capsys):
+    mp4 = _real_mp4(tmp_path / "x.mp4")
+    main(["--config", str(tmp_path / "none.yaml"), "gif", "-i", str(mp4), "--no-pingpong"])
+    assert "保存:" in capsys.readouterr().out
+    with Image.open(tmp_path / "x.gif") as im:
+        assert im.n_frames == 12
+
+
+def test_video_with_gif(tmp_path):
+    mp4 = _real_mp4(tmp_path / "src.mp4")
+    data = mp4.read_bytes()
+
+    class FakeComfyRealVideo(FakeComfyVideo):
+        def do_GET(self):
+            if self.path.startswith("/view"):
+                self.send_response(200)
+                self.end_headers()
+                self.wfile.write(data)
+            else:
+                super().do_GET()
+    server = HTTPServer(("127.0.0.1", 0), FakeComfyRealVideo)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    d = _run(tmp_path / "out", "suu", "a", "generate -c x -r r18 -s smile", n=1)
+    try:
+        main(["--config", str(_video_cfg(tmp_path, server.server_port)), "video", "-i", str(d / "0_0.png"),
+              "-m", "she smiles", "--seed", "3", "--gif"])
+    finally:
+        server.shutdown()
+    assert (d / "0_0_video_3.mp4").exists() and (d / "0_0_video_3.gif").exists()
+    assert "--gif" in (d / "video.txt").read_text(encoding="utf-8")
+
+
+def test_ui_gif(tmp_path):
+    from illustgen import ui
+    out = tmp_path / "out"
+    d = _run(out, "suu", "a", "generate -c x -s smile", n=1)
+    (d / "0_0_video_1.mp4").write_bytes(b"x")
+    (d / "0_0_video_1.gif").write_bytes(b"GIF89a")
+    app = ui.App(root=ui_root(tmp_path), out_dir=out)
+    label, args = app.gif_run({"rel": "suu/a/0_0_video_1.mp4"})
+    assert args == ["gif", "-i", str((d / "0_0_video_1.mp4").resolve())] and label.startswith("GIF")
+    for bad in ("suu/a/0_0.png", "../x.mp4", "suu/a/0_0_video_1.gif"):
+        with pytest.raises(ui.UIError):
+            app.gif_run({"rel": bad})
+    assert app.video_run({"rel": "suu/a/0_0.png", "motion": "smile", "gif": True})[1][-1] == "--gif"
+    assert "--gif" not in app.video_run({"rel": "suu/a/0_0.png", "motion": "smile"})[1]
+    assert "suu/a/0_0_video_1.gif" in app.recent("suu")[0]["images"]
+    assert app.out_file("suu/a/0_0_video_1.gif")
+
+
+def test_video_save_lines_are_plain_paths(tmp_path, capsys):
+    """UI は「保存: 」の後ろ全部をパスとして読むので、後ろに何も付けない。"""
+    mp4 = _real_mp4(tmp_path / "x.mp4")
+    main(["--config", str(tmp_path / "none.yaml"), "gif", "-i", str(mp4)])
+    lines = [ln for ln in capsys.readouterr().out.splitlines() if ln.startswith("保存:")]
+    assert lines and all(Path(ln.split("保存:", 1)[1].strip()).is_file() for ln in lines)

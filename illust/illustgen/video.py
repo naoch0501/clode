@@ -117,10 +117,72 @@ def cmd_video(args, cfg, make_provider, rerun) -> None:
     path = out_name(image, seed)
     path.write_bytes(videos[0])
     argv = ["video", "-i", str(args.image), "-m", motion, "--seconds", f"{args.seconds:g}", "--seed", str(seed)]
+    if getattr(args, "gif", False):
+        argv.append("--gif")
     with (image.parent / "video.txt").open("a", encoding="utf-8") as f:
         f.write(f"{path.name}\n{rerun(argv)}\n\n")
-    print(f"保存: {path}  （{time.time() - t0:.0f} 秒）")
+    print(f"  {time.time() - t0:.0f} 秒かかりました。")
+    print(f"保存: {path}")
+    if getattr(args, "gif", False):
+        gif = make_gif(path, fps=args.gif_fps, long_side=args.gif_size)
+        print(f"保存: {gif}")
     print(f"\nフォルダ: {path.parent}")
+
+
+def make_gif(mp4: Path, out: Path | None = None, fps: int = 12, long_side: int = 480,
+             pingpong: bool = True) -> Path:
+    """mp4 から、ずっとくり返す GIF を作る。pingpong なら、再生のあと逆再生で戻る(つなぎ目がきれい)。"""
+    try:
+        import av
+    except ImportError:
+        raise SystemExit("GIF を作るには av が要ります:  pip install -r requirements.txt") from None
+    if not 1 <= fps <= 30:
+        raise SystemExit("GIF のコマ数(--fps)は 1〜30 にしてください(おすすめは 12)。")
+    if not 64 <= long_side <= 1600:
+        raise SystemExit("GIF の大きさ(--size)は 64〜1600 にしてください(おすすめは 480)。")
+    frames: list[Image.Image] = []
+    with av.open(str(mp4)) as box:
+        stream = box.streams.video[0]
+        src_fps = float(stream.average_rate or 24)
+        step = max(1, round(src_fps / fps))
+        for i, frame in enumerate(box.decode(stream)):
+            if i % step:
+                continue
+            img = frame.to_image()
+            scale = min(1.0, long_side / max(img.size))
+            if scale < 1.0:
+                img = img.resize((max(1, round(img.width * scale)), max(1, round(img.height * scale))), Image.LANCZOS)
+            frames.append(img.convert("RGB"))
+    if not frames:
+        raise SystemExit(f"動画からコマを読めませんでした: {mp4}")
+    if pingpong and len(frames) > 2:
+        frames = frames + frames[-2:0:-1]   # 端のコマを 2 回続けない
+    # 全コマで同じ色の表を使う(コマごとに色がちらつくのを防ぐ)。
+    # 色の表は、動画全体から選んだ数コマを並べた 1 枚から作る(後から出てくる色も入るように)
+    picks = frames[:: max(1, len(frames) // 8)][:8]
+    w, h = picks[0].size
+    sheet = Image.new("RGB", (w * len(picks), h))
+    for k, f in enumerate(picks):
+        sheet.paste(f, (k * w, 0))
+    palette = sheet.quantize(colors=256, method=Image.Quantize.MEDIANCUT)
+    pal = [f.quantize(palette=palette, dither=Image.Dither.FLOYDSTEINBERG) for f in frames]
+    out = out or mp4.with_suffix(".gif")
+    pal[0].save(out, save_all=True, append_images=pal[1:], loop=0, duration=round(1000 / (src_fps / step)),
+                disposal=2, optimize=False)
+    return out
+
+
+def cmd_gif(args) -> None:
+    mp4 = Path(args.input).resolve()
+    if not mp4.is_file():
+        raise FileNotFoundError(2, "動画が見つかりません", str(mp4))
+    if mp4.suffix.lower() not in (".mp4", ".webm"):
+        raise SystemExit("-i には mp4 の動画を渡してください。")
+    print("[1/1] GIF を作っています…")
+    out = make_gif(mp4, fps=args.fps, long_side=args.size, pingpong=not args.no_pingpong)
+    print(f"  大きさ: {out.stat().st_size / 1e6:.1f} MB")
+    print(f"保存: {out}")
+    print(f"\nフォルダ: {out.parent}")
 
 
 def _is_video(data: bytes) -> bool:

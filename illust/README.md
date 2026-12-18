@@ -415,6 +415,18 @@ cd ~/clode/illust && python -m illustgen video -i outputs/<キャラ>/<フォル
 生成中なら予約に入ります。できた動画は、結果と「最近の結果」に ▶ の印付きで並び、押すと再生します。
 動きのボタンは `illustgen/ui/tags.yaml` の `motions:` で増やせます(🔞 の付いたものは R18 の絵だけで押せます)。
 
+### ループする GIF にする
+動画を、再生のあと逆再生で戻る GIF にします(行って戻るので、つなぎ目が必ずきれいです。ピストン・揺れ・まばたきのような往復の動きに向きます)。
+最初に 1 回だけ、`cd ~/clode/illust && pip install -r requirements.txt` を実行してください(動画を読む `av` が入ります)。
+- 動画と一緒に作る: `video` に `--gif` を付けます。UI では「動画にする」の画面の「ループする GIF も作る」に印を付けます。
+- 作ってある動画から作る: UI では動画のプレビューの「🔁 GIF にする」を押します。コマンドなら次のとおりです(ComfyUI は使わないので、すぐ終わります)。
+  ```bash
+  cd ~/clode/illust && python -m illustgen gif -i outputs/<キャラ>/<フォルダ>/123_0_video_<seed>.mp4
+  ```
+- GIF は、動画と同じフォルダに `.gif` で保存されます。1 秒 12 コマ、長い辺 480 です(3 秒で数 MB)。
+- なめらかにしたいとき: `--fps 24`。軽くしたいとき: `--size 360`。逆再生で戻らないとき: `--no-pingpong`。
+  `video --gif` のときは、`--gif-fps`・`--gif-size` で同じ指定ができます。
+
 ### うまくいかないとき
 - `out of memory`(VRAM が足りない): `--seconds 2` にする。それでもだめなら、`config.yaml` の `video:` に `long_side: 640` を書くか、ComfyUI を `bash scripts/comfyui.sh --lowvram` で立ち上げる。
 - 「ComfyUI がワークフローを拒否しました」で `Wan22ImageToVideoLatent` などが出る: ComfyUI が古いので、`05_install_wan_video.sh` をもう一度実行する。
@@ -455,7 +467,7 @@ ComfyUI の画面で使うワークフローを用意しています(illustgen �
 | `workflows/inpaint_crop.json` / `inpaint_crop_lora.json` | 塗った周りだけ切り出して描き直すインペイント(大きい画像向け) |
 | `workflows/inpaint_crop_lora_style.json` | 上に画風 LoRA も加えた版。画風を付けて生成した画像を直すとき、絵柄を合わせられる |
 | `workflows/sdxl_txt2img.json` | 参考画像なしのワークフロー |
-| `illustgen/video.py` / `workflows/wan22_i2v.json` | 描いた絵を動画にする(Wan 2.2 TI2V 5B) |
+| `illustgen/video.py` / `workflows/wan22_i2v.json` | 描いた絵を動画にする(Wan 2.2 TI2V 5B)、ループする GIF にする |
 | `tests/` | `python -m pytest tests` |
 
 ワークフローは ComfyUI の「API 形式で保存」と同じ形式で、`"{{positive}}"` のようなプレースホルダが値に置き換わります。

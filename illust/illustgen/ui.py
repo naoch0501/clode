@@ -36,6 +36,7 @@ LORA_DIR = ROOT.parent / "ComfyUI" / "models" / "loras"
 SAFE_NAME = re.compile(r"^[A-Za-z0-9_.\-]+$")
 IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".webp"}
 VIDEO_EXTS = {".mp4", ".webm"}
+ANIM_EXTS = {".gif"}
 mimetypes.add_type("video/mp4", ".mp4")
 mimetypes.add_type("video/webm", ".webm")
 APP_FILES = {"/manifest.webmanifest": "application/manifest+json", "/icon-180.png": "image/png",
@@ -1348,7 +1349,7 @@ class App:
             return []
         out = []
         for d in sorted((p for p in base.iterdir() if p.is_dir()), reverse=True)[:limit]:
-            imgs = sorted(p for p in d.iterdir() if p.suffix.lower() in IMAGE_EXTS | VIDEO_EXTS)
+            imgs = sorted(p for p in d.iterdir() if p.suffix.lower() in IMAGE_EXTS | VIDEO_EXTS | ANIM_EXTS)
             out.append({"folder": d.relative_to(self.out_root).as_posix(),
                         "images": [p.relative_to(self.out_root).as_posix() for p in imgs]})
         return out
@@ -1450,7 +1451,7 @@ class App:
             p.relative_to(self.out_root.resolve())
         except ValueError:
             return None
-        return p if p.is_file() and p.suffix.lower() in IMAGE_EXTS | VIDEO_EXTS | {".txt"} else None
+        return p if p.is_file() and p.suffix.lower() in IMAGE_EXTS | VIDEO_EXTS | ANIM_EXTS | {".txt"} else None
 
     def video_run(self, state: dict) -> tuple[str, list[str]]:
         """「動画にする」の引数。絵は出力フォルダの中のものだけ。"""
@@ -1464,7 +1465,14 @@ class App:
         safety.check_prompt(motion, "motion")
         seconds = _num(state.get("seconds"), 1, 8, float, "秒数") or 3
         return (f"動画: {f.parent.name}/{f.name}",
-                ["video", "-i", str(f), "-m", motion, "--seconds", f"{seconds:g}"])
+                ["video", "-i", str(f), "-m", motion, "--seconds", f"{seconds:g}"] + (["--gif"] if state.get("gif") else []))
+
+    def gif_run(self, state: dict) -> tuple[str, list[str]]:
+        """「GIF にする」の引数。動画は出力フォルダの中のものだけ。"""
+        f = self.out_file(str(state.get("rel") or ""))
+        if not f or f.suffix.lower() not in VIDEO_EXTS:
+            raise UIError("出力フォルダの中の動画を選んでください。")
+        return f"GIF: {f.parent.name}/{f.name}", ["gif", "-i", str(f)]
 
 
 def make_handler(app: App, allowed_hosts: set[str] | None):
@@ -1704,9 +1712,9 @@ def make_handler(app: App, allowed_hosts: set[str] | None):
                 return self._json({"ok": True})
             if path in ("/api/queue/remove", "/api/queue/clear"):
                 return self._json({"queue": app.queue_remove(str(state.get("id") or "") if path.endswith("remove") else None)})
-            if path == "/api/video":
+            if path in ("/api/video", "/api/gif"):
                 try:
-                    label, args = app.video_run(state)
+                    label, args = (app.video_run if path == "/api/video" else app.gif_run)(state)
                     job, position = app.start_or_queue([(label, args)], label)
                 except UIError as e:
                     return self._error(str(e))

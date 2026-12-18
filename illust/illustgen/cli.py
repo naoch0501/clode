@@ -498,6 +498,10 @@ def cmd_video(args, cfg) -> None:
     video.cmd_video(args, cfg, make_provider, _rerun_line)
 
 
+def cmd_gif(args, cfg) -> None:
+    video.cmd_gif(args)
+
+
 def cmd_ui(args, cfg) -> None:
     from . import ui
     ui.serve(args.host, args.port, config=args.config)
@@ -636,7 +640,17 @@ def main(argv=None) -> None:
     p.add_argument("--seed", type=int)
     p.add_argument("--steps", type=int, help="既定 20")
     p.add_argument("--cfg", type=float, help="既定 5")
+    p.add_argument("--gif", action="store_true", help="ループする GIF も作る(再生のあと逆再生で戻る)")
+    p.add_argument("--gif-fps", type=int, default=12, help="GIF の 1 秒のコマ数(既定 12)")
+    p.add_argument("--gif-size", type=int, default=480, help="GIF の長い辺(既定 480)")
     p.set_defaults(func=cmd_video)
+
+    p = sub.add_parser("gif", help="作った動画(mp4)を、ループする GIF にする")
+    p.add_argument("-i", "--input", required=True, help="動画(outputs/ の中の mp4)")
+    p.add_argument("--fps", type=int, default=12, help="1 秒のコマ数(既定 12。上げるとなめらかだが重くなる)")
+    p.add_argument("--size", type=int, default=480, help="長い辺(既定 480)")
+    p.add_argument("--no-pingpong", action="store_true", help="逆再生で戻らず、最後から最初へ飛ぶ")
+    p.set_defaults(func=cmd_gif)
 
     p = sub.add_parser("ui", help="画面でプロンプトを組み立てて生成する（ブラウザで開く）")
     p.add_argument("--host", default="127.0.0.1",
@@ -680,7 +694,7 @@ def main(argv=None) -> None:
     p.set_defaults(func=cmd_lora_train)
 
     args = ap.parse_args(argv)
-    cfg = load_config(args.config) if args.cmd not in ("check", "lora-prep", "ui", "tags", "translate") or Path(args.config).exists() else {}
+    cfg = load_config(args.config) if args.cmd not in ("check", "lora-prep", "ui", "tags", "translate", "gif") or Path(args.config).exists() else {}
     try:
         args.func(args, cfg)
     except safety.SafetyError as e:

@@ -183,6 +183,7 @@ details.paste select { max-width: 100%; min-width: 0; padding: 5px 8px; border: 
 .lightbox.open { display: flex; }
 .lightbox img, .lightbox video { max-width: 100%; max-height: 80vh; border-radius: 8px; touch-action: pan-y pinch-zoom; }
 .grid video { width: 100%; border-radius: 8px; display: block; background: var(--chip); aspect-ratio: 832/1216; object-fit: cover; }
+.grid figure.anim::before { content: "GIF"; position: absolute; top: 6px; left: 8px; color: #fff; font-size: 11px; font-weight: 700; background: rgba(0,0,0,.5); border-radius: 4px; padding: 0 4px; z-index: 1; }
 .grid figure.video::before { content: "▶"; position: absolute; top: 6px; left: 8px; color: #fff; font-size: 16px; text-shadow: 0 1px 3px rgba(0,0,0,.7); z-index: 1; }
 .lightbox [hidden] { display: none !important; }
 #vidMotions button:disabled { opacity: .35; cursor: default; }
@@ -661,6 +662,7 @@ details.paste select { max-width: 100%; min-width: 0; padding: 5px 8px; border: 
     <div class="outfit-list" id="vidMotions"></div>
     <textarea id="vidText" rows="3" placeholder="例: she smiles and waves her hand at the viewer" style="flex:none;resize:vertical;width:100%;padding:8px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink)"></textarea>
     <div class="row" style="align-items:center;gap:6px"><span class="hint">長さ</span><span class="outfit-list" id="vidSecs"></span></div>
+    <label class="hint" style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="vidGif"> ループする GIF も作る(再生のあと逆再生で戻る)</label>
     <div class="hint" id="vidNote"></div>
     <div class="err" id="vidErr"></div>
     <div class="row">
@@ -683,7 +685,7 @@ details.paste select { max-width: 100%; min-width: 0; padding: 5px 8px; border: 
 </div>
 <div class="lightbox" id="lightbox">
   <div class="lbwrap"><img alt=""><video id="lbVid" controls loop playsinline hidden></video><button class="lbnav" id="lbPrev" aria-label="前の絵">‹</button><button class="lbnav" id="lbNext" aria-label="次の絵">›</button></div>
-  <div class="bar"><span id="lbPos"></span><span id="lbSeed"></span><button class="btn" id="lbStar">★ 見本にする</button><button class="btn" id="lbCmd">コマンドをコピー</button><button class="btn" id="lbVideo">🎬 動画にする</button><button class="btn" id="lbClose">閉じる</button></div>
+  <div class="bar"><span id="lbPos"></span><span id="lbSeed"></span><button class="btn" id="lbStar">★ 見本にする</button><button class="btn" id="lbCmd">コマンドをコピー</button><button class="btn" id="lbVideo">🎬 動画にする</button><button class="btn" id="lbGif" hidden>🔁 GIF にする</button><button class="btn" id="lbClose">閉じる</button></div>
 </div>
 <div class="toast" id="toast"></div>
 
@@ -1564,6 +1566,7 @@ async function openVideoDlg(rel) {
   VID.rel = rel; VID.r18 = false;
   try { VID.r18 = /(^|\s)(-r|--rating) r18(\s|$)/.test((await api("/api/run_command?rel=" + encodeURIComponent(rel))).command); } catch {}
   $("#vidText").value = ""; $("#vidErr").textContent = "";
+  try { $("#vidGif").checked = localStorage.getItem("vidGif") === "1"; } catch {}
   renderVideoDlg(); $("#vidDlg").classList.add("open");
 }
 function renderVideoDlg() {
@@ -1588,13 +1591,22 @@ async function makeVideo() {
   const motion = $("#vidText").value.trim();
   if (!motion) { $("#vidErr").textContent = "動きを選ぶか、書いてください。"; return; }
   try {
-    const j = await api("/api/video", { rel: VID.rel, motion, seconds: VID.secs });
+    const gif = $("#vidGif").checked;
+    try { localStorage.setItem("vidGif", gif ? "1" : ""); } catch {}
+    const j = await api("/api/video", { rel: VID.rel, motion, seconds: VID.secs, gif });
     $("#vidDlg").classList.remove("open"); closeLightbox();
-    if (j.queued) { renderQueue(j.queue); toast(`予約しました(${j.position} 番目)`); return; }
-    jobId = j.id; running(true);
-    $("#status").textContent = "動画を作り始めました…"; $("#log").hidden = false; $("#log").textContent = ""; $("#grid").innerHTML = ""; $("#grid").classList.remove("grouped");
-    showView("result"); poll();
+    startSideJob(j, "動画を作り始めました…");
   } catch (e) { $("#vidErr").textContent = e.message; }
+}
+async function makeGif(rel) {
+  try { const j = await api("/api/gif", { rel }); closeLightbox(); startSideJob(j, "GIF を作り始めました…"); }
+  catch (e) { toast(e.message); }
+}
+function startSideJob(j, msg) {
+  if (j.queued) { renderQueue(j.queue); toast(`予約しました(${j.position} 番目)`); return; }
+  jobId = j.id; running(true);
+  $("#status").textContent = msg; $("#log").hidden = false; $("#log").textContent = ""; $("#grid").innerHTML = ""; $("#grid").classList.remove("grouped");
+  showView("result"); poll();
 }
 async function copyText(text, done = "コピーしました", title = "") {
   try { await navigator.clipboard.writeText(text); toast(done); return true; } catch {}
@@ -1651,7 +1663,11 @@ function showImages(list, container) {
   for (const rel of list.slice(container.children.length)) {
     const f = document.createElement("figure"); f.dataset.rel = rel;
     const seed = seedOf(rel);
-    if (isVideo(rel)) {
+    if (isAnim(rel)) {
+      f.className = "anim";
+      f.innerHTML = `<img loading="lazy" alt=""><figcaption>GIF</figcaption>`;
+      f.querySelector("img").src = outPath(rel);
+    } else if (isVideo(rel)) {
       f.className = "video";
       f.innerHTML = `<video muted loop playsinline preload="metadata"></video><figcaption></figcaption>`;
       f.querySelector("video").src = outPath(rel) + "#t=0.1";
@@ -1782,11 +1798,12 @@ async function poll() {
       if (j.status === "running") { pollTimer = setTimeout(poll, 3000); return; }
       running(false); jobId = null; loadTrain(); return;
     }
-    if (String(j.current).startsWith("動画")) {
-      const vl = { running: `動画を作っています…(${fmtTime(j.elapsed)} 経過。1 本に数分〜十数分かかります)`, done: `動画ができました${j.folder ? " → outputs/" + j.folder : ""}`, error: "止まりました。下のログを見てください。", stopped: "止めました。" }[j.status];
+    const kind = String(j.current).startsWith("動画") ? "動画" : String(j.current).startsWith("GIF") ? "GIF" : "";
+    if (kind) {
+      const vl = { running: kind === "GIF" ? `GIF を作っています…(${fmtTime(j.elapsed)} 経過)` : `動画を作っています…(${fmtTime(j.elapsed)} 経過。1 本に数分〜十数分かかります)`, done: `${kind === "GIF" ? "GIF" : j.images.some(isAnim) ? "動画と GIF" : "動画"}ができました${j.folder ? " → outputs/" + j.folder : ""}`, error: "止まりました。下のログを見てください。", stopped: "止めました。" }[j.status];
       $("#status").textContent = vl; $("#status").style.whiteSpace = "pre-line"; showImages(j.images, $("#grid"));
-      setTitle(j.status === "running" ? "(動画) " : "");
-      if (j.status === "running") { running(true, "🎬"); pollTimer = setTimeout(poll, 3000); return; }
+      setTitle(j.status === "running" ? `(${kind}) ` : "");
+      if (j.status === "running") { running(true, kind === "GIF" ? "🔁" : "🎬"); pollTimer = setTimeout(poll, kind === "GIF" ? 1000 : 3000); return; }
       running(false); jobId = null; loadRecent();
       try { const n = await api("/api/job/current"); renderQueue(n.queue); if (n.id && n.status === "running") { jobId = n.id; running(true); $("#grid").innerHTML = ""; pollTimer = setTimeout(poll, 800); } } catch {}
       return;
@@ -1965,12 +1982,15 @@ function lbStep(d) {
   if (next) openLightbox(next.dataset.rel, seedOf(next.dataset.rel), next);
 }
 const isVideo = rel => /\.(mp4|webm)$/i.test(rel);
+const isAnim = rel => /\.gif$/i.test(rel);
 function openLightbox(rel, seed, fig) {
   const lb = $("#lightbox"), vid = isVideo(rel), v = $("#lbVid");
   $("img", lb).hidden = vid; v.hidden = !vid;
   if (vid) { v.src = outPath(rel); v.play().catch(() => {}); } else { v.pause(); v.removeAttribute("src"); $("img", lb).src = outPath(rel); }
-  for (const id of ["#lbStar", "#lbCmd", "#lbVideo"]) $(id).hidden = vid;
+  for (const id of ["#lbStar", "#lbCmd", "#lbVideo"]) $(id).hidden = vid || isAnim(rel);
+  $("#lbGif").hidden = !vid;
   $("#lbVideo").onclick = () => openVideoDlg(rel);
+  $("#lbGif").onclick = () => makeGif(rel);
   LB.fig = fig || null;
   const figs = lbFigs(), i = figs.indexOf(LB.fig);
   $("#lbPos").textContent = figs.length > 1 && i >= 0 ? `${i + 1} / ${figs.length}` : "";
