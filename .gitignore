@@ -21,3 +21,8 @@ windows/drama3/remote/data/
 windows/drama3/remote/.venv/
 __pycache__/
 *.gguf
+windows/drama3/desktop/.venv/
+windows/drama3/desktop/build/
+windows/drama3/Drama3.exe
+windows/drama3/drama3_settings.json
+windows/drama3/desktop/drama3_settings.json

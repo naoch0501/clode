@@ -102,6 +102,8 @@ powershell -ExecutionPolicy Bypass -File windows\drama3\speak.ps1 -Voice myvoice
 
 スマホから台本を送って生成・試聴・連結する Web 画面もあります（外出先からも使えます）: [docs/drama3-remote.md](docs/drama3-remote.md)
 
+PC で入力して作るソフト（Drama3.exe、起動ボタン付き）: [docs/drama3-desktop.md](docs/drama3-desktop.md)
+
 ## ファイル構成
 
 | パス | 内容 |
@@ -116,6 +118,7 @@ powershell -ExecutionPolicy Bypass -File windows\drama3\speak.ps1 -Voice myvoice
 | `Style-Bert-VITS2/` | 本体（02 で clone、git 管理外）。学習データは `Data/`、完成モデルは `model_assets/` |
 | `windows/drama3/` | Drama-3-Japanese 用の PowerShell スクリプト（Windows で実行）。モデル・声ファイルは git 管理外 |
 | `windows/drama3/remote/` | スマホ用の Web 画面（Drama-3 Remote）。`start.ps1` で起動 |
+| `windows/drama3/desktop/` | デスクトップ版（Drama3.exe）。`build.ps1` で exe を作る |
 
 ## 補足: AMD GPU で動かすための工夫
 Style-Bert-VITS2 は公式には NVIDIA (CUDA) 向けです。このリポジトリでは次の対応をしています。
