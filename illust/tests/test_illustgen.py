@@ -1789,3 +1789,97 @@ def test_comfy_run_waits_when_busy(monkeypatch):
     p.DOWN_LIMIT = -1
     with pytest.raises(RuntimeError, match="つながらなく"):
         p.run({})
+
+
+# --- 画風を UI で作る・学習する -------------------------------------------------------
+def _png_b64(color="red"):
+    import base64
+    buf = io.BytesIO()
+    Image.new("RGB", (32, 32), color).save(buf, "PNG")
+    return "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode()
+
+
+def test_ui_create_style(tmp_path):
+    from illustgen import ui
+    root = ui_root(tmp_path)
+    out = ui.create_style(root, "cute", "own", "0.75", "太めの線")
+    d = root / "styles/cute"
+    assert out["id"] == "cute" and (d / "train").is_dir()
+    s = lora.Style.load(d)
+    assert (s.name, s.trigger, s.declared_source, s.strength, s.note) == ("cute", "cute", "own", 0.75, "太めの線")
+    assert ui.create_style(root, "soft", "permitted")["id"] == "soft"
+    assert lora.Style.load(root / "styles/soft").strength == 0.8
+    for args in (("cute", "own"), ("Bad Name", "own"), ("../x", "own"), ("example", "own"),
+                 ("x1", ""), ("x2", "copied"), ("x3", "own", 5)):
+        with pytest.raises(ui.UIError):
+            ui.create_style(root, *args)
+    with pytest.raises(safety.SafetyError):
+        ui.create_style(root, "x4", "own", 0.8, "loli")
+    assert not any((root / "styles" / n).exists() for n in ("x1", "x2", "x3", "x4"))
+
+
+def test_ui_style_train_images_and_args(tmp_path):
+    from illustgen import ui
+    root = ui_root(tmp_path)
+    ui.create_style(root, "cute", "own")
+    with pytest.raises(ui.UIError):                                  # 画像がないとタグ付けできない
+        ui.lora_args({"style": "cute"}, root, "prep")
+    assert ui.add_train_image(root, "cute", "a.png", _png_b64(), "style") == ["a.png"]
+    assert ui.list_train(root, "cute", "style") == ["a.png"]
+    assert ui.list_train(root, "suu") == []                            # キャラの学習画像とは混ざらない
+    assert (root / "styles/cute/train/a.png").is_file()
+    assert ui.lora_args({"style": "cute", "keep_hairstyle": True}, root, "prep") == ["lora-prep", "--style", "styles/cute"]
+    with pytest.raises(ui.UIError):                                  # タグ付けの前に学習はできない
+        ui.lora_args({"style": "cute"}, root, "train")
+    (root / "styles/cute/lora/dataset").mkdir(parents=True)
+    assert ui.lora_args({"style": "cute", "dim": "8", "resolution": "896"}, root, "train") == \
+        ["lora-train", "--style", "styles/cute", "--dim", "8", "--resolution", "896"]
+    assert ui.delete_train_image(root, "cute", "a.png", "style") == []
+    with pytest.raises(ui.UIError):
+        ui.list_train(root, "nope", "style")
+    (root / "styles/bad").mkdir()
+    (root / "styles/bad/style.yaml").write_text("name: bad\nsource: scraped\n")
+    with pytest.raises(safety.SafetyError):                          # 出どころが own / permitted でない画風は学習しない
+        ui.lora_args({"style": "bad"}, root, "prep")
+
+
+def test_ui_list_styles_trained(tmp_path):
+    from illustgen import ui
+    root = ui_root(tmp_path)
+    loras = tmp_path / "loras"
+    loras.mkdir()
+    ui.create_style(root, "cute", "own")
+    (loras / "cute.safetensors").write_bytes(b"x")
+    got = {s["id"]: s["trained"] for s in ui.list_styles(root, loras)}
+    assert got == {"cute": True, "fav": False}
+
+
+def test_ui_style_http(tmp_path):
+    import urllib.request
+    import urllib.error
+    from illustgen import ui
+    root = ui_root(tmp_path)
+    app = ui.App(root=root, out_dir=tmp_path / "out")
+    httpd = ui.ThreadingHTTPServer(("127.0.0.1", 0), ui.make_handler(app, {"127.0.0.1"}))
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    base = f"http://127.0.0.1:{httpd.server_port}"
+
+    def post(path, body):
+        req = urllib.request.Request(base + path, data=json.dumps(body).encode(), headers={"Content-Type": "application/json"})
+        return json.loads(urllib.request.urlopen(req).read())
+    try:
+        assert post("/api/style/create", {"id": "cute", "source": "own", "strength": "0.8", "note": ""})["id"] == "cute"
+        with pytest.raises(urllib.error.HTTPError) as e:
+            post("/api/style/create", {"id": "cute2", "source": ""})
+        assert e.value.code == 400
+        assert post("/api/train/upload", {"style": "cute", "name": "p.png", "data": _png_b64()})["images"] == ["p.png"]
+        assert json.loads(urllib.request.urlopen(base + "/api/train?style=cute").read())["images"] == ["p.png"]
+        assert json.loads(urllib.request.urlopen(base + "/api/train?char=suu").read())["images"] == []
+        r = urllib.request.urlopen(base + "/train-style/cute/p.png")
+        assert r.status == 200 and r.read()[:4] == b"\x89PNG"
+        with pytest.raises(urllib.error.HTTPError):
+            urllib.request.urlopen(base + "/train-style/cute/style.yaml")
+        assert "cute" in [s["id"] for s in json.loads(urllib.request.urlopen(base + "/api/meta").read())["styles"]]
+        assert post("/api/train/delete", {"style": "cute", "name": "p.png"})["images"] == []
+    finally:
+        httpd.shutdown()

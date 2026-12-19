@@ -159,6 +159,7 @@ details.paste select { max-width: 100%; min-width: 0; padding: 5px 8px; border: 
 .range .reset { font-size: 12px; padding: 2px 6px; }
 .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .check { display: flex; align-items: center; gap: 6px; font-size: 14px; }
+#studio [hidden] { display: none !important; }
 .also { display: flex; flex-wrap: wrap; gap: 6px; }
 .also label { display: inline-flex; align-items: center; gap: 4px; border: 1px solid var(--line); border-radius: 999px; padding: 3px 10px; font-size: 13px; cursor: pointer; background: var(--bg); }
 .also label:has(input:checked) { border-color: var(--accent); color: var(--accent); font-weight: 600; }
@@ -514,7 +515,24 @@ details.paste select { max-width: 100%; min-width: 0; padding: 5px 8px; border: 
     </div>
   </section>
   <section class="panel" id="studio">
-    <h2>新しいキャラを作る</h2>
+    <h2>作って学習する</h2>
+    <div class="outfit-list" id="studioKind" style="margin-bottom:8px"><button type="button" data-k="char">👤 キャラ</button><button type="button" data-k="style">🎨 画風</button></div>
+    <div id="newStyleBox" hidden>
+      <h2 style="margin-top:8px">新しい画風を作る</h2>
+      <div class="runs-note">トリガーワードと LoRA のファイル名は、画風の名前と同じになります(例: cute → cute.safetensors)。他人の絵を許可なく集めて、その人の絵柄をまねる画風は作れません。</div>
+      <div class="field"><label for="styleId">画風の名前(半角の小文字・数字・_)</label><input type="text" id="styleId" placeholder="例: cute" autocapitalize="off"></div>
+      <div class="field"><label>学習画像の出どころ</label>
+        <label class="check"><input type="radio" name="styleSource" value="own"> 自分で描いた絵・自分で生成した絵</label>
+        <label class="check"><input type="radio" name="styleSource" value="permitted"> 作者に、学習に使う許可をもらった絵</label></div>
+      <div class="row2">
+        <div class="field"><label for="styleNewStrength">使うときの強さ</label><input type="number" id="styleNewStrength" value="0.8" step="0.05" min="0.1" max="1.5"></div>
+        <div class="field"><label for="styleNote">メモ(どんな絵柄か)</label><input type="text" id="styleNote" maxlength="200" placeholder="例: 太めの線、パステルの塗り"></div>
+      </div>
+      <button class="btn primary" id="styleCreate">この画風を作る</button>
+      <div class="err" id="styleErr"></div>
+    </div>
+    <div id="newCharBox">
+    <h2 style="margin-top:8px">新しいキャラを作る</h2>
     <div class="row2">
       <div class="field"><label for="newId">キャラの名前(半角の小文字・数字・_)</label><input type="text" id="newId" placeholder="例: kagari" autocapitalize="off"></div>
       <div class="field"><label>&nbsp;</label><button class="btn" id="newTemplate">ひな形を出す</button></div>
@@ -523,9 +541,11 @@ details.paste select { max-width: 100%; min-width: 0; padding: 5px 8px; border: 
       <textarea id="newYaml" spellcheck="false" autocapitalize="off" style="min-height:220px;width:100%;padding:8px;border:1px solid var(--line);border-radius:8px;background:var(--bg);font:12px/1.45 ui-monospace,Menlo,Consolas,monospace;white-space:pre-wrap"></textarea></div>
     <button class="btn primary" id="newCreate">このキャラを作る</button>
     <div class="err" id="newErr"></div>
+    </div>
 
     <h2 style="margin-top:18px">学習画像(<span id="trainChar">—</span>)<span id="trainCount" style="font-weight:400"></span></h2>
-    <div class="runs-note">① で選んでいるキャラの train/ に入ります。自分で描いた・生成した、大人に見える画像だけを入れてください。</div>
+    <div class="field" id="trainStyleRow" hidden><label for="trainStyle">学習する画風</label><select id="trainStyle"></select></div>
+    <div class="runs-note" id="trainNote">① で選んでいるキャラの train/ に入ります。自分で描いた・生成した、大人に見える画像だけを入れてください。</div>
     <div class="prow" style="display:flex;gap:8px;flex-wrap:wrap;margin:8px 0">
       <input type="file" id="trainFiles" accept="image/png,image/jpeg,image/webp" multiple>
       <button class="btn" id="trainUpload">入れる</button>
@@ -539,7 +559,7 @@ details.paste select { max-width: 100%; min-width: 0; padding: 5px 8px; border: 
       <div class="field"><label for="trainDim">dim(画像が 10 枚以下なら 8)</label><select id="trainDim"><option value="16">16</option><option value="8">8</option></select></div>
       <div class="field"><label for="trainReso">解像度</label><select id="trainReso"><option>1024</option><option>896</option><option>768</option></select></div>
     </div>
-    <label class="check"><input type="checkbox" id="trainKeepHair" checked> 髪型のタグを残す(あとで髪型を切り替えるとき)</label>
+    <label class="check" id="trainKeepHairRow"><input type="checkbox" id="trainKeepHair" checked> 髪型のタグを残す(あとで髪型を切り替えるとき)</label>
     <div class="actions"><button class="btn" id="loraPrep">1. タグ付け</button><button class="btn primary" id="loraTrain">2. 学習</button></div>
     <div class="err" id="loraErr"></div>
   </section>
@@ -1225,7 +1245,7 @@ function showView(name) {
   store.set("illustgen-ui:view", name);
   window.scrollTo(0, 0);
   if (name === "result") { loadRecent(); renderMyList(); }
-  if (name === "admin") loadTrain();
+  if (name === "admin") renderStudio();
   if (name === "sets") renderSetList();
   if (name === "tags") renderTagAdmin();
 }
@@ -1428,7 +1448,9 @@ function fillSelects() {
   $("#cmpLoras").innerHTML = mine.map(n => `<label><input type="checkbox" value="${n}"${keepC.has(n) || (!keepC.size && n === prefix) ? " checked" : ""}>${n.replace(prefix + "-", "")}</label>`).join("")
     || `<span style="color:var(--sub);font-size:13px">${prefix} の LoRA が見つかりません</span>`;
   for (const i of $$("#cmpLoras input")) i.addEventListener("change", changed);
-  const sty = $("#style"); sty.innerHTML = `<option value="">キャラの標準(${d.style || "なし"})</option>` + META.styles.map(s => `<option value="${s.id}">${s.id}</option>`).join("") + `<option value="none">画風なし</option>`;
+  const sty = $("#style"), keepSty = sty.value;
+  sty.innerHTML = `<option value="">キャラの標準(${d.style || "なし"})</option>` + META.styles.map(s => `<option value="${s.id}">${s.id}${s.trained === false ? "(未学習)" : ""}</option>`).join("") + `<option value="none">画風なし</option>`;
+  if ([...sty.options].some(o => o.value === keepSty)) sty.value = keepSty;
 }
 function setRange(id, v) { $("#" + id).value = v; }
 function applyDefaults() {
@@ -1666,7 +1688,7 @@ function renderRegenOpts() {
   // 画風(② の「詳細」の画風と同じ値)
   const sb = $("#regenStyle"); sb.innerHTML = "";
   const curS = $("#style").value, defS = charDefaults(ch).style;
-  for (const [val, text] of [["", `キャラの標準(${defS || "なし"})`], ...META.styles.map(s => [s.id, "🎨 " + s.id]), ["none", "画風なし"]]) {
+  for (const [val, text] of [["", `キャラの標準(${defS || "なし"})`], ...META.styles.map(s => [s.id, "🎨 " + s.id + (s.trained === false ? "(未学習)" : "")]), ["none", "画風なし"]]) {
     const b = document.createElement("button"); b.type = "button"; b.textContent = text;
     b.setAttribute("aria-pressed", String(val === curS));
     b.onclick = () => { $("#style").value = val; changed(); };
@@ -1738,10 +1760,12 @@ async function poll() {
     const who = j.steps > 1 ? `${j.step}/${j.steps} 回目 ${j.current} ` : "";
     const left = j.total ? `\nあと ${j.remaining} 枚(${j.done}/${j.total} 枚できた)${j.eta != null ? "・残り約 " + fmtTime(j.eta) : ""}` : "";
     if (["タグ付け", "学習"].includes(j.current)) {
-      const msg = { running: `${j.current}中…(ログを見てください)`, done: `${j.current}が終わりました。` + (j.current === "タグ付け" ? "続けて「2. 学習」を押してください。" : "途中経過を比べてから、YAML の lora: に書き足してください。"), error: `${j.current}が途中で止まりました。下のログを見てください。`, stopped: "止めました。" }[j.status];
+      const msg = { running: `${j.current}中…(ログを見てください)`, done: `${j.current}が終わりました。` + (j.current === "タグ付け" ? "続けて「2. 学習」を押してください。" : loraIsStyle ? "② の「画風」で選べるようになりました(途中経過も ComfyUI の loras に残っています)。" : "途中経過を比べてから、YAML の lora: に書き足してください。"), error: `${j.current}が途中で止まりました。下のログを見てください。`, stopped: "止めました。" }[j.status];
       $("#status").textContent = msg; $("#log").textContent = j.log.join("\n"); $("#log").scrollTop = 1e9;
       if (j.status === "running") { pollTimer = setTimeout(poll, 3000); return; }
-      running(false); jobId = null; loadTrain(); return;
+      running(false); jobId = null;
+      if (j.current === "学習") { try { META = { ...META, ...(await api("/api/meta")) }; fillSelects(); renderStudio(); } catch {} }
+      loadTrain(); return;
     }
     const kind = String(j.current).startsWith("動画") ? "動画" : String(j.current).startsWith("GIF") ? "GIF" : "";
     if (kind) {
@@ -1786,35 +1810,55 @@ async function attachRunning() {
 }
 async function stopJob() { if (jobId) await api(`/api/job/${jobId}/stop`, {}).catch(() => {}); }
 // --- 新しいキャラ・学習画像・学習 ------------------------------------------------------
+// 学習の対象: キャラ(① で選んでいるもの)か、画風(この欄で選ぶもの)
+let studioKind = "char", loraIsStyle = false;
+try { studioKind = localStorage.getItem("studioKind") === "style" ? "style" : "char"; } catch {}
+function trainTarget() {
+  return studioKind === "style" ? { kind: "style", id: $("#trainStyle").value, body: { style: $("#trainStyle").value } }
+                                : { kind: "char", id: $("#character").value, body: { character: $("#character").value } };
+}
+function renderStudio() {
+  const st = studioKind === "style";
+  for (const b of $$("#studioKind button")) b.setAttribute("aria-pressed", String(b.dataset.k === studioKind));
+  $("#newStyleBox").hidden = !st; $("#newCharBox").hidden = st;
+  $("#trainStyleRow").hidden = !st; $("#trainKeepHairRow").hidden = st;
+  $("#trainNote").textContent = st ? "選んだ画風の styles/<名前>/train/ に入ります。同じ絵柄の絵を 30〜100 枚くらい入れてください(自分で描いた・生成した絵、または許可をもらった絵だけ)。"
+                                   : "① で選んでいるキャラの train/ に入ります。自分で描いた・生成した、大人に見える画像だけを入れてください。";
+  const sel = $("#trainStyle"), keep = sel.value;
+  sel.innerHTML = META.styles.filter(s => !s.error).map(s => `<option value="${s.id}">${s.id}${s.trained === false ? "(まだ学習していません)" : ""}</option>`).join("")
+    || `<option value="">(画風がまだありません。上で作ってください)</option>`;
+  if ([...sel.options].some(o => o.value === keep)) sel.value = keep;
+  loadTrain();
+}
 async function loadTrain() {
-  const id = $("#character").value; $("#trainChar").textContent = id || "—";
-  const g = $("#trainGrid"); g.innerHTML = ""; $("#trainCount").textContent = "";
+  const t = trainTarget(), id = t.id; $("#trainChar").textContent = id ? (t.kind === "style" ? "🎨 " + id : id) : "—";
+  const g = $("#trainGrid"); g.innerHTML = ""; $("#trainCount").textContent = ""; $("#trainErr").textContent = "";
   if (!id) return;
   try {
-    const j = await api("/api/train?char=" + encodeURIComponent(id));
+    const j = await api("/api/train?" + (t.kind === "style" ? "style=" : "char=") + encodeURIComponent(id));
     $("#trainCount").textContent = ` ${j.images.length} 枚`;
     for (const name of j.images) {
       const f = document.createElement("figure");
       f.innerHTML = `<img loading="lazy" alt=""><figcaption></figcaption>`;
-      f.querySelector("img").src = `/train/${encodeURIComponent(id)}/${encodeURIComponent(name)}`;
+      f.querySelector("img").src = `/train${t.kind === "style" ? "-style" : ""}/${encodeURIComponent(id)}/${encodeURIComponent(name)}`;
       const cap = f.querySelector("figcaption"); cap.textContent = name + " ";
       const del = document.createElement("button"); del.className = "btn"; del.textContent = "×"; del.title = "train から外す";
       del.onclick = async ev => { ev.stopPropagation(); if (!confirm(`${name} を学習画像から外しますか？(ファイルは消えます)`)) return;
-        try { await api("/api/train/delete", { character: id, name }); loadTrain(); } catch (e) { toast(e.message); } };
+        try { await api("/api/train/delete", { ...t.body, name }); loadTrain(); } catch (e) { toast(e.message); } };
       cap.appendChild(del); g.appendChild(f);
     }
   } catch (e) { $("#trainErr").textContent = e.message; }
 }
 const readAsDataURL = file => new Promise((ok, ng) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = ng; r.readAsDataURL(file); });
 async function uploadTrain() {
-  const id = $("#character").value, files = [...$("#trainFiles").files];
+  const t = trainTarget(), id = t.id, files = [...$("#trainFiles").files];
   $("#trainErr").textContent = "";
-  if (!id) return toast("先にキャラを選んでください");
+  if (!id) return toast(t.kind === "style" ? "先に画風を作るか選んでください" : "先にキャラを選んでください");
   if (!files.length) return toast("画像を選んでください");
   let ok = 0;
   for (const [i, file] of files.entries()) {
     toast(`入れています… ${i + 1}/${files.length}`);
-    try { await api("/api/train/upload", { character: id, name: file.name, data: await readAsDataURL(file) }); ok++; }
+    try { await api("/api/train/upload", { ...t.body, name: file.name, data: await readAsDataURL(file) }); ok++; }
     catch (e) { $("#trainErr").textContent += `${file.name}: ${e.message}\n`; }
   }
   $("#trainFiles").value = ""; toast(`${ok} 枚入れました`); loadTrain();
@@ -1830,6 +1874,18 @@ async function createChar() {
     sel.value = id; sel.onchange(); renderCharCards(); toast(`${id} を作りました`);
     $("#studio").scrollIntoView({ behavior: "smooth", block: "start" });
   } catch (e) { $("#newErr").textContent = e.message; }
+}
+async function createStyle() {
+  $("#styleErr").textContent = "";
+  const id = $("#styleId").value.trim(), src = ($("input[name=styleSource]:checked") || {}).value;
+  if (!src) { $("#styleErr").textContent = "学習画像の出どころを選んでください。"; return; }
+  try {
+    await api("/api/style/create", { id, source: src, strength: $("#styleNewStrength").value, note: $("#styleNote").value });
+    META = { ...META, ...(await api("/api/meta")) };
+    fillSelects(); renderStudio(); $("#trainStyle").value = id; loadTrain();
+    $("#styleId").value = ""; $("#styleNote").value = "";
+    toast(`画風 ${id} を作りました。続けて学習画像を入れてください`);
+  } catch (e) { $("#styleErr").textContent = e.message; }
 }
 async function copyChar() {
   const src = $("#character").value; if (!src) return;
@@ -1847,11 +1903,15 @@ async function copyChar() {
 }
 async function startLora(kind) {
   $("#loraErr").textContent = "";
-  const id = $("#character").value;
-  if (kind === "train" && !confirm(`${id} の LoRA を学習しますか？(時間がかかります。前の ${id}_oc は上書きされます)`)) return;
+  const t = trainTarget(), id = t.id;
+  if (!id) { $("#loraErr").textContent = t.kind === "style" ? "画風を作るか選んでください。" : "キャラを選んでください。"; return; }
+  const trig = t.kind === "style" ? ((META.styles.find(s => s.id === id) || {}).trigger || id) : id + "_oc";
+  const what = t.kind === "style" ? `画風 ${id} の LoRA` : `${id} の LoRA`;
+  if (kind === "train" && !confirm(`${what}を学習しますか？(時間がかかります。前の ${trig} は上書きされます)`)) return;
   try {
     const j = await api(kind === "prep" ? "/api/lora/prep" : "/api/lora/train",
-      { character: id, keep_hairstyle: $("#trainKeepHair").checked, dim: $("#trainDim").value, resolution: $("#trainReso").value });
+      { ...t.body, keep_hairstyle: $("#trainKeepHair").checked, dim: $("#trainDim").value, resolution: $("#trainReso").value });
+    loraIsStyle = t.kind === "style";
     jobId = j.id; running(true); $("#log").hidden = false; $("#log").textContent = "";
     $("#grid").innerHTML = ""; showView("result"); poll();
   } catch (e) { $("#loraErr").textContent = e.message; }
@@ -2217,6 +2277,9 @@ async function init() {
   };
   $("#cmpOn").addEventListener("change", () => { $("#cmpBox").hidden = !$("#cmpOn").checked; changed(); });
   $("#newCreate").onclick = createChar; $("#trainUpload").onclick = uploadTrain;
+  $("#styleCreate").onclick = createStyle;
+  $("#trainStyle").onchange = loadTrain;
+  for (const b of $$("#studioKind button")) b.onclick = () => { studioKind = b.dataset.k; try { localStorage.setItem("studioKind", studioKind); } catch {} renderStudio(); };
   $("#loraPrep").onclick = () => startLora("prep"); $("#loraTrain").onclick = () => startLora("train");
   for (const id of ["hairstyle", "lora", "style", "loraStrength", "styleStrength", "cfg", "count", "seed", "name", "r18", "repeat", "avoidOutfit", "hires", "size", "cmpStrengths"]) $("#" + id).addEventListener("input", changed);
   $("#search").addEventListener("input", renderPalette);

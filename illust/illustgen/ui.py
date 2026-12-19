@@ -72,7 +72,9 @@ def list_characters(root: Path = ROOT) -> list[dict]:
     return out
 
 
-def list_styles(root: Path = ROOT) -> list[dict]:
+def list_styles(root: Path = ROOT, lora_dir: Path | None = None) -> list[dict]:
+    """画風の一覧。trained は、その画風の LoRA(<trigger>.safetensors)がもうあるか。"""
+    lora_dir = lora_dir or (root.parent / "ComfyUI" / "models" / "loras")
     out = []
     base = root / "styles"
     if not base.is_dir():
@@ -82,7 +84,9 @@ def list_styles(root: Path = ROOT) -> list[dict]:
             continue
         try:
             s = lora.Style.load(d)
-            out.append({"id": d.name, "trigger": s.trigger or lora.default_style_trigger(d), "strength": s.strength})
+            trig = s.trigger or lora.default_style_trigger(d)
+            out.append({"id": d.name, "trigger": trig, "strength": s.strength,
+                        "trained": (lora_dir / f"{trig}.safetensors").is_file()})
         except (ConfigFileError, safety.SafetyError, OSError, ValueError) as e:
             out.append({"id": d.name, "error": str(e)})
     return out
@@ -835,20 +839,61 @@ def copy_character(root: Path, src: str, cid: str) -> dict:
     return {"id": cid, "text": text}
 
 
-def train_dir(root: Path, cid: str) -> Path:
-    t = char_dir(root, cid) / "train"
+def style_dir(root: Path, sid: str) -> Path:
+    if not SAFE_NAME.match(sid or "") or sid in (".", ".."):
+        raise UIError("画風の名前に使えない文字があります。")
+    d = root / "styles" / sid
+    if not (d / "style.yaml").is_file():
+        raise UIError(f"styles/{sid}/style.yaml がありません。")
+    return d
+
+
+def create_style(root: Path, sid: str, source: str, strength=0.8, note: str = "") -> dict:
+    """新しい画風を作る(styles/<名前>/style.yaml と train/)。トリガーワードとファイル名は名前と同じ。"""
+    sid = str(sid or "").strip()
+    if not NEW_ID.match(sid) or sid == "example":
+        raise UIError("画風の名前は、半角の小文字・数字・_ で 1〜32 文字にしてください(例: cute)。")
+    if source not in lora.STYLE_SOURCES:
+        raise UIError("学習画像の出どころを選んでください(自分で描いた・生成した絵 / 作者に許可をもらった絵)。")
+    strength = _num(strength, 0.1, 1.5, float, "強さ") or 0.8
+    note = " ".join(str(note or "").split())[:200]
+    safety.check_prompt(note, "メモ")
+    d = root / "styles" / sid
+    if d.exists():
+        raise UIError(f"styles/{sid} はもうあります。")
+    text = yaml.safe_dump({"name": sid, "source": source, "trigger": sid, "strength": strength, "note": note},
+                          allow_unicode=True, sort_keys=False)
+    d.mkdir(parents=True)
+    try:
+        (d / "style.yaml").write_text(text, encoding="utf-8")
+        lora.check_style(lora.Style.load(d))
+        (d / "train").mkdir()
+    except Exception:
+        for p in sorted(d.rglob("*"), reverse=True):
+            p.unlink() if p.is_file() else p.rmdir()
+        d.rmdir()
+        raise
+    return {"id": sid, "text": text}
+
+
+def _target_dir(root: Path, cid: str, kind: str) -> Path:
+    return style_dir(root, cid) if kind == "style" else char_dir(root, cid)
+
+
+def train_dir(root: Path, cid: str, kind: str = "char") -> Path:
+    t = _target_dir(root, cid, kind) / "train"
     t.mkdir(exist_ok=True)
     return t
 
 
-def list_train(root: Path, cid: str) -> list[str]:
-    return sorted(p.name for p in train_dir(root, cid).iterdir() if p.suffix.lower() in IMAGE_EXTS)
+def list_train(root: Path, cid: str, kind: str = "char") -> list[str]:
+    return sorted(p.name for p in train_dir(root, cid, kind).iterdir() if p.suffix.lower() in IMAGE_EXTS)
 
 
-def add_train_image(root: Path, cid: str, filename: str, data_b64: str) -> list[str]:
+def add_train_image(root: Path, cid: str, filename: str, data_b64: str, kind: str = "char") -> list[str]:
     """学習画像を 1 枚入れる。画像として開けて、写真らしくない(カメラの EXIF がない)ものだけ受け付ける。"""
     from PIL import Image
-    t = train_dir(root, cid)
+    t = train_dir(root, cid, kind)
     try:
         raw = base64.b64decode(str(data_b64 or "").split(",")[-1], validate=True)
     except ValueError:
@@ -877,18 +922,33 @@ def add_train_image(root: Path, cid: str, filename: str, data_b64: str) -> list[
     except safety.SafetyError:
         out.unlink(missing_ok=True)
         raise
-    return list_train(root, cid)
+    return list_train(root, cid, kind)
 
 
-def delete_train_image(root: Path, cid: str, name: str) -> list[str]:
-    t = train_dir(root, cid)
-    if name not in list_train(root, cid):
+def delete_train_image(root: Path, cid: str, name: str, kind: str = "char") -> list[str]:
+    t = train_dir(root, cid, kind)
+    if name not in list_train(root, cid, kind):
         raise UIError("その画像は見つかりません。")
     (t / name).unlink()
-    return list_train(root, cid)
+    return list_train(root, cid, kind)
 
 
 def lora_args(state: dict, root: Path, kind: str) -> list[str]:
+    sid = str(state.get("style") or "")
+    if sid:   # 画風 LoRA
+        d = style_dir(root, sid)
+        lora.check_style(lora.Style.load(d))
+        if kind == "prep":
+            if not list_train(root, sid, "style"):
+                raise UIError("学習画像がまだありません。先に画像を入れてください。")
+            return ["lora-prep", "--style", f"styles/{sid}"]
+        dim = _num(state.get("dim"), 4, 64, int, "dim") or 16
+        reso = _num(state.get("resolution"), 512, 1024, int, "解像度") or 1024
+        if reso % 64:
+            raise UIError("解像度は 64 の倍数にしてください(1024・896・768 など)。")
+        if not (d / "lora" / "dataset").is_dir():
+            raise UIError("先に「タグ付け」をしてください。")
+        return ["lora-train", "--style", f"styles/{sid}", "--dim", str(dim), "--resolution", str(reso)]
     cid = str(state.get("character") or "")
     char_dir(root, cid)
     if kind == "prep":
@@ -1544,7 +1604,7 @@ def make_handler(app: App, allowed_hosts: set[str] | None):
                 return self._send(200, (UI_DIR / path.lstrip("/")).read_bytes(), APP_FILES[path])
             if path == "/api/meta":
                 chars = list_characters(app.root)
-                return self._json({"characters": chars, "styles": list_styles(app.root),
+                return self._json({"characters": chars, "styles": list_styles(app.root, app.root.parent / "ComfyUI" / "models" / "loras"),
                                    "loras": list_loras(app.root.parent / "ComfyUI" / "models" / "loras"),
                                    "thumbs": app.thumbs([c["id"] for c in chars]),
                                    "samples": sorted({x for v in app.load_samples().values() for x in v})})
@@ -1559,16 +1619,19 @@ def make_handler(app: App, allowed_hosts: set[str] | None):
                 return self._json({"text": template_yaml(cid if NEW_ID.match(cid or "") else "newchar")})
             if path == "/api/train":
                 try:
-                    return self._json({"images": list_train(app.root, parse_qs(url.query).get("char", [""])[0])})
+                    q = parse_qs(url.query)
+                    if q.get("style"):
+                        return self._json({"images": list_train(app.root, q["style"][0], "style")})
+                    return self._json({"images": list_train(app.root, q.get("char", [""])[0])})
                 except UIError as e:
                     return self._error(str(e))
-            m = re.fullmatch(r"/train/([A-Za-z0-9_.\-]+)/([^/]+)", path)
+            m = re.fullmatch(r"/train(-style)?/([A-Za-z0-9_.\-]+)/([^/]+)", path)
             if m:
                 try:
-                    cid, name = m.group(1), unquote(m.group(2))
-                    if name not in list_train(app.root, cid):
+                    kind, cid, name = ("style" if m.group(1) else "char"), m.group(2), unquote(m.group(3))
+                    if name not in list_train(app.root, cid, kind):
                         raise UIError("ない")
-                    f = train_dir(app.root, cid) / name
+                    f = train_dir(app.root, cid, kind) / name
                 except UIError:
                     return self._error("ファイルが見つかりません。", 404)
                 return self._send(200, f.read_bytes(), mimetypes.guess_type(f.name)[0] or "application/octet-stream")
@@ -1621,19 +1684,23 @@ def make_handler(app: App, allowed_hosts: set[str] | None):
             except (ValueError, json.JSONDecodeError):
                 return self._error("送られた内容を読めません。")
             path = urlparse(self.path).path
-            if path in ("/api/character/create", "/api/character/copy", "/api/train/upload", "/api/train/delete",
-                        "/api/lora/prep", "/api/lora/train"):
+            if path in ("/api/character/create", "/api/character/copy", "/api/style/create", "/api/train/upload",
+                        "/api/train/delete", "/api/lora/prep", "/api/lora/train"):
                 try:
                     with app.lock:
                         if path == "/api/character/create":
                             return self._json(create_character(app.root, state.get("id"), state.get("text")))
                         if path == "/api/character/copy":
                             return self._json(copy_character(app.root, state.get("from"), state.get("id")))
-                        cid = str(state.get("character") or "")
+                        if path == "/api/style/create":
+                            return self._json(create_style(app.root, state.get("id"), state.get("source"),
+                                                           state.get("strength"), state.get("note")))
+                        kind = "style" if state.get("style") else "char"
+                        cid = str(state.get("style") or state.get("character") or "")
                         if path == "/api/train/upload":
-                            return self._json({"images": add_train_image(app.root, cid, state.get("name"), state.get("data"))})
+                            return self._json({"images": add_train_image(app.root, cid, state.get("name"), state.get("data"), kind)})
                         if path == "/api/train/delete":
-                            return self._json({"images": delete_train_image(app.root, cid, str(state.get("name") or ""))})
+                            return self._json({"images": delete_train_image(app.root, cid, str(state.get("name") or ""), kind)})
                     args = lora_args(state, app.root, "prep" if path == "/api/lora/prep" else "train")
                     job = app.start([("タグ付け" if path == "/api/lora/prep" else "学習", args)])
                     return self._json({"id": job.id, "command": command_text(args)})
