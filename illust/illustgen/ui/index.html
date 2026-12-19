@@ -186,7 +186,6 @@ details.paste select { max-width: 100%; min-width: 0; padding: 5px 8px; border: 
 .grid figure.anim::before { content: "GIF"; position: absolute; top: 6px; left: 8px; color: #fff; font-size: 11px; font-weight: 700; background: rgba(0,0,0,.5); border-radius: 4px; padding: 0 4px; z-index: 1; }
 .grid figure.video::before { content: "▶"; position: absolute; top: 6px; left: 8px; color: #fff; font-size: 16px; text-shadow: 0 1px 3px rgba(0,0,0,.7); z-index: 1; }
 .lightbox [hidden] { display: none !important; }
-#vidMotions button:disabled { opacity: .35; cursor: default; }
 .lightbox .lbwrap { position: relative; max-width: 100%; display: flex; justify-content: center; }
 .lightbox .lbnav { position: absolute; top: 50%; transform: translateY(-50%); width: 40px; height: 40px; border-radius: 50%; border: 0; background: rgba(0,0,0,.45); color: #fff; font-size: 26px; line-height: 40px; padding: 0; cursor: pointer; }
 .lightbox .lbnav:disabled { opacity: .2; cursor: default; }
@@ -654,23 +653,6 @@ details.paste select { max-width: 100%; min-width: 0; padding: 5px 8px; border: 
     </div>
   </div>
 </div>
-<!-- 描いた絵を動画にする(Wan 2.2) -->
-<div class="editor" id="vidDlg">
-  <div class="box" style="width:min(560px,100%);overflow:auto">
-    <h3>🎬 動画にする</h3>
-    <div class="hint">この絵が動きます。動きを選ぶか、英語で書いてください。1 本に数分〜十数分かかります(生成中なら予約に入ります)。</div>
-    <div class="outfit-list" id="vidMotions"></div>
-    <textarea id="vidText" rows="3" placeholder="例: she smiles and waves her hand at the viewer" style="flex:none;resize:vertical;width:100%;padding:8px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink)"></textarea>
-    <div class="row" style="align-items:center;gap:6px"><span class="hint">長さ</span><span class="outfit-list" id="vidSecs"></span></div>
-    <label class="hint" style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="vidGif"> ループする GIF も作る(再生のあと逆再生で戻る)</label>
-    <div class="hint" id="vidNote"></div>
-    <div class="err" id="vidErr"></div>
-    <div class="row">
-      <button class="btn primary" id="vidGo">作る</button>
-      <span style="flex:1"></span><button class="btn" id="vidClose">閉じる</button>
-    </div>
-  </div>
-</div>
 <!-- コピーできなかったときに、コマンドを見せて、もう一度コピーする -->
 <div class="editor" id="copyDlg">
   <div class="box" style="width:min(640px,100%)">
@@ -685,7 +667,7 @@ details.paste select { max-width: 100%; min-width: 0; padding: 5px 8px; border: 
 </div>
 <div class="lightbox" id="lightbox">
   <div class="lbwrap"><img alt=""><video id="lbVid" controls loop playsinline hidden></video><button class="lbnav" id="lbPrev" aria-label="前の絵">‹</button><button class="lbnav" id="lbNext" aria-label="次の絵">›</button></div>
-  <div class="bar"><span id="lbPos"></span><span id="lbSeed"></span><button class="btn" id="lbStar">★ 見本にする</button><button class="btn" id="lbCmd">コマンドをコピー</button><button class="btn" id="lbVideo">🎬 動画にする</button><button class="btn" id="lbGif" hidden>🔁 GIF にする</button><button class="btn" id="lbClose">閉じる</button></div>
+  <div class="bar"><span id="lbPos"></span><span id="lbSeed"></span><button class="btn" id="lbStar">★ 見本にする</button><button class="btn" id="lbCmd">コマンドをコピー</button><button class="btn" id="lbGif" hidden>🔁 GIF にする</button><button class="btn" id="lbClose">閉じる</button></div>
 </div>
 <div class="toast" id="toast"></div>
 
@@ -1559,45 +1541,8 @@ async function copyRunCommand(rel) {
     await copyText(text, "この絵のコマンドをコピーしました", "この絵のコマンド");
   } catch (e) { toast(e.message); }
 }
-// --- 描いた絵を動画にする ----------------------------------------------------------
+// --- 動画のプレビューと GIF(動画はコマンドで作る) -------------------------------------
 function closeLightbox() { const v = $("#lbVid"); v.pause(); $("#lightbox").classList.remove("open"); }
-const VID = { rel: "", secs: 3, r18: false };
-async function openVideoDlg(rel) {
-  VID.rel = rel; VID.r18 = false;
-  try { VID.r18 = /(^|\s)(-r|--rating) r18(\s|$)/.test((await api("/api/run_command?rel=" + encodeURIComponent(rel))).command); } catch {}
-  $("#vidText").value = ""; $("#vidErr").textContent = "";
-  try { $("#vidGif").checked = localStorage.getItem("vidGif") === "1"; } catch {}
-  renderVideoDlg(); $("#vidDlg").classList.add("open");
-}
-function renderVideoDlg() {
-  const box = $("#vidMotions"); box.innerHTML = "";
-  for (const m of TAGS.motions || []) {
-    const b = document.createElement("button"); b.type = "button"; b.textContent = m.ja + (m.r18 ? " 🔞" : "");
-    b.disabled = !!m.r18 && !VID.r18; if (b.disabled) b.title = "R18 の絵だけで使えます";
-    b.setAttribute("aria-pressed", String($("#vidText").value.trim() === m.text));
-    b.onclick = () => { $("#vidText").value = m.text; $("#vidErr").textContent = ""; renderVideoDlg(); };
-    box.appendChild(b);
-  }
-  const sb = $("#vidSecs"); sb.innerHTML = "";
-  for (const n of [2, 3, 5]) {
-    const b = document.createElement("button"); b.type = "button"; b.textContent = `${n} 秒`;
-    b.setAttribute("aria-pressed", String(VID.secs === n));
-    b.onclick = () => { VID.secs = n; renderVideoDlg(); };
-    sb.appendChild(b);
-  }
-  $("#vidNote").textContent = `${VID.r18 ? "R18" : "一般"}の絵として作ります。長いほど時間がかかり、崩れやすくなります(おすすめは 3 秒)。`;
-}
-async function makeVideo() {
-  const motion = $("#vidText").value.trim();
-  if (!motion) { $("#vidErr").textContent = "動きを選ぶか、書いてください。"; return; }
-  try {
-    const gif = $("#vidGif").checked;
-    try { localStorage.setItem("vidGif", gif ? "1" : ""); } catch {}
-    const j = await api("/api/video", { rel: VID.rel, motion, seconds: VID.secs, gif });
-    $("#vidDlg").classList.remove("open"); closeLightbox();
-    startSideJob(j, "動画を作り始めました…");
-  } catch (e) { $("#vidErr").textContent = e.message; }
-}
 async function makeGif(rel) {
   try { const j = await api("/api/gif", { rel }); closeLightbox(); startSideJob(j, "GIF を作り始めました…"); }
   catch (e) { toast(e.message); }
@@ -1987,9 +1932,8 @@ function openLightbox(rel, seed, fig) {
   const lb = $("#lightbox"), vid = isVideo(rel), v = $("#lbVid");
   $("img", lb).hidden = vid; v.hidden = !vid;
   if (vid) { v.src = outPath(rel); v.play().catch(() => {}); } else { v.pause(); v.removeAttribute("src"); $("img", lb).src = outPath(rel); }
-  for (const id of ["#lbStar", "#lbCmd", "#lbVideo"]) $(id).hidden = vid || isAnim(rel);
+  for (const id of ["#lbStar", "#lbCmd"]) $(id).hidden = vid || isAnim(rel);
   $("#lbGif").hidden = !vid;
-  $("#lbVideo").onclick = () => openVideoDlg(rel);
   $("#lbGif").onclick = () => makeGif(rel);
   LB.fig = fig || null;
   const figs = lbFigs(), i = figs.indexOf(LB.fig);
@@ -2308,8 +2252,6 @@ async function init() {
   $("#copy").onclick = copyCommand; $("#generate").onclick = generate; $("#stop").onclick = stopJob;
   $("#queueClear").onclick = async () => { try { renderQueue((await api("/api/queue/clear", {})).queue); toast("予約を全部消しました"); } catch (e) { toast(e.message); } };
   $("#lbClose").onclick = closeLightbox;
-  $("#vidClose").onclick = () => $("#vidDlg").classList.remove("open");
-  $("#vidGo").onclick = makeVideo;
   $("#copyClose").onclick = () => $("#copyDlg").classList.remove("open");
   $("#copyAgain").onclick = () => {
     const ta = $("#copyText"); ta.focus(); ta.select(); ta.setSelectionRange(0, ta.value.length);
