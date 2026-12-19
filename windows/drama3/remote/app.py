@@ -11,6 +11,7 @@
   DRAMA3_REMOTE_PORT                待ち受けポート（既定 8765）
   DRAMA3_REMOTE_DATA                データの保存先（既定 remote/data）
   DRAMA3_ENGINE                     auto（既定）/ serve / tts / fake（動作確認用の偽エンジン）
+  DRAMA3_ASR_MODEL                  声を作るときの自動文字起こしのモデル（既定 reazonspeech-v2）
 """
 
 from __future__ import annotations
@@ -874,6 +875,176 @@ def final_audio(pid: int, dl: int = 0):
 
 
 # --- 起動 ---------------------------------------------------------------------
+# --- 声を作る（参照音声 → 切り出し・ノイズ除去 → 自動文字起こし → 声ファイル） --------------------------
+VOICEWORK_DIR = DATA_DIR / "voicework"
+ASR_MODEL = os.environ.get("DRAMA3_ASR_MODEL", "reazonspeech-v2")
+DENOISE_FILTERS = {
+    "off": "",
+    "weak": "highpass=f=80,afftdn=nf=-30",
+    "normal": "highpass=f=80,afftdn=nf=-25,lowpass=f=12000",
+    "strong": "highpass=f=80,afftdn=nf=-20,lowpass=f=11000",
+}
+VOICE_LOCK = threading.Lock()
+
+
+def vw_dir(wid: str) -> Path:
+    if not re.fullmatch(r"[0-9a-f]{12}", wid):
+        raise HTTPException(404, "見つかりません")
+    d = VOICEWORK_DIR / wid
+    if not (d / "src.wav").exists():
+        raise HTTPException(404, "音声がありません。もう一度ファイルを選んでください")
+    return d
+
+
+def run_tool(args: list[str], timeout: int, what: str) -> subprocess.CompletedProcess:
+    try:
+        r = subprocess.run(args, capture_output=True, timeout=timeout, creationflags=_NO_WINDOW)
+    except subprocess.TimeoutExpired:
+        raise HTTPException(500, f"{what}が時間内に終わりませんでした")
+    if r.returncode != 0:
+        err = (r.stderr or r.stdout).decode("utf-8", "replace").strip()[-800:]
+        raise HTTPException(500, f"{what}に失敗しました: {err}")
+    return r
+
+
+def need_ffmpeg() -> str:
+    ff = find_ffmpeg()
+    if not ff:
+        raise HTTPException(400, "ffmpeg がありません。winget install Gyan.FFmpeg を実行してから、サーバーを起動し直してください")
+    return ff
+
+
+def need_speech() -> str:
+    exe = find_speech_exe()
+    if not exe:
+        raise HTTPException(400, "speech.exe が見つかりません。install.ps1 を実行してください")
+    return exe
+
+
+def wav_seconds(path: Path) -> float:
+    with wave.open(str(path)) as w:
+        return w.getnframes() / float(w.getframerate())
+
+
+@app.post("/api/voicework/upload")
+async def vw_upload(request: Request, filename: str = "audio"):
+    ff = need_ffmpeg()
+    data = await request.body()
+    if not data:
+        raise HTTPException(400, "ファイルが空です")
+    if len(data) > 200 * 1024 * 1024:
+        raise HTTPException(400, "ファイルが大きすぎます（200MB まで）")
+    wid = secrets.token_hex(6)
+    d = VOICEWORK_DIR / wid
+    d.mkdir(parents=True, exist_ok=True)
+    ext = re.sub(r"[^A-Za-z0-9]", "", Path(filename).suffix)[:8] or "bin"
+    raw = d / f"input.{ext}"
+    raw.write_bytes(data)
+    from starlette.concurrency import run_in_threadpool
+    await run_in_threadpool(run_tool, [ff, "-y", "-hide_banner", "-loglevel", "error", "-i", str(raw), "-ac", "1",
+                                       "-ar", "44100", "-c:a", "pcm_s16le", str(d / "src.wav")], 300, "音声の変換")
+    raw.unlink(missing_ok=True)
+    # 古い作業フォルダ（1 日以上前）を片付ける
+    for old in VOICEWORK_DIR.iterdir():
+        try:
+            if old.is_dir() and old.name != wid and time.time() - old.stat().st_mtime > 86400:
+                shutil.rmtree(old, ignore_errors=True)
+        except OSError:
+            pass
+    return {"id": wid, "duration": round(wav_seconds(d / "src.wav"), 2)}
+
+
+class ClipIn(BaseModel):
+    start: float = Field(0, ge=0)
+    end: float = Field(30, gt=0)
+    denoise: str = Field("off", pattern="^(off|weak|normal|strong)$")
+
+
+@app.post("/api/voicework/{wid}/clip")
+def vw_clip(wid: str, body: ClipIn):
+    d = vw_dir(wid)
+    ff = need_ffmpeg()
+    total = wav_seconds(d / "src.wav")
+    start, end = min(body.start, total), min(body.end, total)
+    if end - start < 1:
+        raise HTTPException(400, f"区間が短すぎます（元の音声は {total:.1f} 秒です）")
+    af = DENOISE_FILTERS[body.denoise]
+    args = [ff, "-y", "-hide_banner", "-loglevel", "error", "-ss", f"{start:.3f}", "-to", f"{end:.3f}",
+            "-i", str(d / "src.wav")]
+    if af:
+        args += ["-af", af]
+    args += ["-ac", "1", "-ar", "44100", "-c:a", "pcm_s16le", str(d / "clip.wav")]
+    run_tool(args, 120, "切り出し")
+    (d / "clip.json").write_text(json.dumps(body.model_dump()), encoding="utf-8")
+    dur = wav_seconds(d / "clip.wav")
+    return FileResponse(d / "clip.wav", media_type="audio/wav", headers={"X-Clip-Seconds": f"{dur:.2f}"})
+
+
+def need_clip(d: Path) -> Path:
+    c = d / "clip.wav"
+    if not c.exists():
+        raise HTTPException(400, "先に「この区間を試聴」を押して区間を決めてください")
+    return c
+
+
+@app.post("/api/voicework/{wid}/transcribe")
+def vw_transcribe(wid: str):
+    clip = need_clip(vw_dir(wid))
+    exe = need_speech()
+    try:
+        r = subprocess.run([exe, "asr", ASR_MODEL, str(clip), "--format", "json", "--device", "cpu"],
+                           capture_output=True, timeout=900, creationflags=_NO_WINDOW)
+    except subprocess.TimeoutExpired:
+        raise HTTPException(500, "文字起こしが時間内に終わりませんでした")
+    out = r.stdout.decode("utf-8", "replace").strip()
+    if r.returncode != 0:
+        err = (r.stderr.decode("utf-8", "replace").strip() or out)[-600:]
+        hint = ""
+        if any(k in err.lower() for k in ("unknown", "usage", "invalid command", "not a model")):
+            hint = "\n（speech.cpp が古い可能性があります。install.ps1 をもう一度実行すると更新できます）"
+        raise HTTPException(500, f"文字起こしに失敗しました: {err}{hint}")
+    texts = []
+    for line in out.splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            texts.append(json.loads(line).get("text", ""))
+        except ValueError:
+            texts.append(line)
+    return {"text": "".join(texts).strip()}
+
+
+class MakeVoiceIn(BaseModel):
+    name: str = Field(..., pattern=r"^[A-Za-z0-9_-]{1,40}$")
+    transcript: str = Field(..., min_length=1)
+    overwrite: bool = False
+
+
+@app.post("/api/voicework/{wid}/make")
+def vw_make(wid: str, body: MakeVoiceIn):
+    d = vw_dir(wid)
+    clip = need_clip(d)
+    exe = need_speech()
+    model = find_model()
+    if not model:
+        raise HTTPException(400, "モデルが見つかりません。install.ps1 を実行してください")
+    out = voice_path(body.name)
+    if out.exists() and not body.overwrite:
+        raise HTTPException(409, f"「{body.name}」という声はもうあります")
+    VOICES_DIR.mkdir(parents=True, exist_ok=True)
+    tmp = out.with_name(out.name + ".tmp")
+    with VOICE_LOCK:
+        run_tool([exe, "voice", model, str(clip), "--transcript", body.transcript.strip(), str(tmp)],
+                 900, "声ファイルの作成")
+        if not tmp.exists():
+            raise HTTPException(500, "声ファイルができませんでした")
+        os.replace(tmp, out)
+        shutil.copyfile(clip, VOICES_DIR / f"{body.name}.ref.wav")
+        (VOICES_DIR / f"{body.name}.txt").write_text(body.transcript.strip() + "\n", encoding="utf-8")
+    return {"ok": True, "name": body.name, "voices": list_voices()}
+
+
 def local_urls() -> list[str]:
     urls = []
     ts = shutil.which("tailscale")

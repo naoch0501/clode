@@ -62,6 +62,9 @@ powershell -ExecutionPolicy Bypass -File windows\drama3\speak.ps1 -Voice none -T
 初回はモデルの読み込みに時間がかかります。
 
 ## 3. 自分の声を登録する
+> デスクトップ版（Drama3.exe）の「声を作る」タブを使うと、切り出し・ノイズ除去・自動文字起こしまで画面でできます。
+> [docs/drama3-desktop.md](drama3-desktop.md) を参照してください。
+
 10〜30 秒くらいの、雑音や BGM が無い自分の声の wav と、その発話内容（一字一句同じもの）を用意します。
 
 ```powershell

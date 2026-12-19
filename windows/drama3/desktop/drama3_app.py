@@ -80,21 +80,28 @@ class Api:
             self.token = ""
         return self.token
 
-    def call(self, method: str, path: str, body=None, timeout=10, raw=False):
+    def call(self, method: str, path: str, body=None, timeout=10, raw=False, data: bytes | None = None,
+             headers_out: dict | None = None):
         if not self.token:
             self.load_token()
-        data = json.dumps(body).encode("utf-8") if body is not None else None
+        if data is None and body is not None:
+            data = json.dumps(body).encode("utf-8")
+        ctype = "application/octet-stream" if body is None and data is not None else "application/json"
         req = urllib.request.Request(BASE + path, data=data, method=method,
-                                     headers={"x-token": self.token, "content-type": "application/json"})
+                                     headers={"x-token": self.token, "content-type": ctype})
         try:
             with urllib.request.urlopen(req, timeout=timeout) as r:
                 b = r.read()
+                if headers_out is not None:
+                    headers_out.update({k.lower(): v for k, v in r.headers.items()})
         except urllib.error.HTTPError as e:
             if e.code == 401:
                 self.load_token()  # トークンが作り直された
             msg = e.read().decode("utf-8", "replace")
             try:
                 msg = json.loads(msg).get("detail", msg)
+                if isinstance(msg, list):  # 入力チェックのエラー
+                    msg = "入力が正しくありません: " + ", ".join(str(m.get("loc", [""])[-1]) for m in msg)
             except Exception:
                 pass
             raise RuntimeError(f"{msg}") from None
@@ -102,6 +109,27 @@ class Api:
 
 
 # --- 画面 ---------------------------------------------------------------------------
+DENOISE_JA = {"なし": "off", "弱（声への影響が少ない）": "weak", "標準": "normal", "強（ノイズが多いとき）": "strong"}
+
+
+def parse_time(s: str) -> float:
+    """12.5 / 1:30.5 / 0:01:30 を秒にする。"""
+    parts = s.strip().replace("：", ":").split(":")
+    if not parts or len(parts) > 3:
+        raise ValueError(s)
+    sec = 0.0
+    for p in parts:
+        sec = sec * 60 + float(p)
+    if sec < 0:
+        raise ValueError(s)
+    return sec
+
+
+def fmt_time(sec: float) -> str:
+    m, s_ = divmod(sec, 60)
+    return f"{int(m)}:{s_:04.1f}" if m else f"{s_:.1f}"
+
+
 STATUS_JA = {"queued": "待ち", "running": "生成中…", "failed": "失敗", "cancelled": "取り消し"}
 
 
@@ -168,8 +196,11 @@ class App:
         ttk.Button(top, text="スマホ用 URL をコピー", command=self.copy_url).pack(side="right", padx=4)
         ttk.Separator(self.root).pack(fill="x")
 
-        body = ttk.PanedWindow(self.root, orient="horizontal")
-        body.pack(fill="both", expand=True)
+        self.nb = ttk.Notebook(self.root)
+        self.nb.pack(fill="both", expand=True, padx=6, pady=6)
+        body = ttk.PanedWindow(self.nb, orient="horizontal")
+        self.nb.add(body, text="  作成  ")
+        self.nb.add(self._build_voice_tab(self.nb), text="  声を作る  ")
 
         # 左: 入力
         left = ttk.Frame(body, padding=10)
@@ -238,6 +269,236 @@ class App:
         self.empty_lbl = ttk.Label(self.list, text="まだありません。左に入力して「作成」を押してください。",
                                    foreground="#777")
         self.empty_lbl.pack(anchor="w", pady=20)
+
+    # ---- 声を作る タブ ----
+    def _build_voice_tab(self, parent):
+        f = ttk.Frame(parent, padding=14)
+        self.vw_id = None
+        self.vw_total = 0.0
+        self.vw_clip_file = self.tmp / "voice_clip.wav"
+        r = 0
+
+        def step(text):
+            nonlocal r
+            ttk.Label(f, text=text, style="Para.TLabel").grid(row=r, column=0, columnspan=4, sticky="w", pady=(10, 4))
+            r += 1
+
+        ttk.Label(f, text="10〜30 秒くらいの、1 人だけが話していて BGM の無い録音から、声ファイルを作ります。\n"
+                          "使ってよいのは、自分の声か、本人から許可をもらった声だけです。",
+                  foreground="#555").grid(row=r, column=0, columnspan=4, sticky="w")
+        r += 1
+
+        step("① 録音ファイルを選ぶ（mp3 / wav / m4a など）")
+        ttk.Button(f, text="ファイルを選ぶ…", command=self.vw_pick).grid(row=r, column=0, sticky="w")
+        self.vw_file_var = tk.StringVar(value="まだ選んでいません")
+        ttk.Label(f, textvariable=self.vw_file_var).grid(row=r, column=1, columnspan=3, sticky="w", padx=8)
+        r += 1
+
+        step("② 使う区間とノイズ除去を決めて、試聴する")
+        rng = ttk.Frame(f)
+        rng.grid(row=r, column=0, columnspan=4, sticky="w")
+        ttk.Label(rng, text="開始").pack(side="left")
+        self.vw_start = tk.StringVar(value="0")
+        ttk.Entry(rng, textvariable=self.vw_start, width=8).pack(side="left", padx=(4, 2))
+        ttk.Label(rng, text="秒 〜 終了").pack(side="left")
+        self.vw_end = tk.StringVar(value="30")
+        ttk.Entry(rng, textvariable=self.vw_end, width=8).pack(side="left", padx=(4, 2))
+        ttk.Label(rng, text="秒（1:30.5 のような書き方も可）").pack(side="left")
+        r += 1
+        dn = ttk.Frame(f)
+        dn.grid(row=r, column=0, columnspan=4, sticky="w", pady=(6, 0))
+        ttk.Label(dn, text="ノイズ除去").pack(side="left")
+        self.vw_dn = tk.StringVar(value="なし")
+        ttk.Combobox(dn, textvariable=self.vw_dn, values=list(DENOISE_JA), state="readonly", width=24).pack(
+            side="left", padx=6)
+        r += 1
+        pl = ttk.Frame(f)
+        pl.grid(row=r, column=0, columnspan=4, sticky="w", pady=(6, 0))
+        self.vw_btn_clip = ttk.Button(pl, text="▶ この区間を試聴", command=self.vw_make_clip)
+        self.vw_btn_clip.pack(side="left")
+        ttk.Button(pl, text="■ 停止", command=lambda: self.stop_sound(refresh=False)).pack(side="left", padx=4)
+        self.vw_clip_var = tk.StringVar()
+        self.vw_clip_lbl = tk.Label(pl, textvariable=self.vw_clip_var)
+        self.vw_clip_lbl.pack(side="left", padx=8)
+        r += 1
+
+        step("③ 文字起こし（自動で入れたあと、聞こえたとおりに一字一句直してください。品質に直結します）")
+        self.vw_btn_asr = ttk.Button(f, text="自動で文字起こし", command=self.vw_transcribe)
+        self.vw_btn_asr.grid(row=r, column=0, sticky="w")
+        self.vw_asr_var = tk.StringVar()
+        ttk.Label(f, textvariable=self.vw_asr_var, foreground="#777").grid(row=r, column=1, columnspan=3, sticky="w",
+                                                                            padx=8)
+        r += 1
+        self.vw_text = tk.Text(f, height=5, wrap="char", font=("Meiryo UI", 11), undo=True)
+        self.vw_text.grid(row=r, column=0, columnspan=4, sticky="nsew", pady=(6, 0))
+        f.rowconfigure(r, weight=1)
+        r += 1
+
+        step("④ 名前を付けて作る")
+        nm = ttk.Frame(f)
+        nm.grid(row=r, column=0, columnspan=4, sticky="w")
+        ttk.Label(nm, text="声の名前（半角英数字・_・-）").pack(side="left")
+        self.vw_name = tk.StringVar()
+        ttk.Entry(nm, textvariable=self.vw_name, width=20).pack(side="left", padx=6)
+        r += 1
+        self.vw_ok = tk.BooleanVar(value=False)
+        ttk.Checkbutton(f, text="自分の声、または本人から許可をもらった声です", variable=self.vw_ok).grid(
+            row=r, column=0, columnspan=4, sticky="w", pady=(6, 0))
+        r += 1
+        self.vw_btn_make = ttk.Button(f, text="声を作る", style="Big.TButton", command=self.vw_make_voice)
+        self.vw_btn_make.grid(row=r, column=0, columnspan=4, sticky="ew", pady=(10, 0))
+        r += 1
+        self.vw_msg = tk.StringVar()
+        ttk.Label(f, textvariable=self.vw_msg, foreground="#1e8449").grid(row=r, column=0, columnspan=4, sticky="w",
+                                                                           pady=(6, 0))
+        f.columnconfigure(3, weight=1)
+        return f
+
+    def vw_need_server(self) -> bool:
+        if not self.server_up:
+            messagebox.showinfo(APP_TITLE, "サーバーが動いていません。先に［▶ 起動］を押してください。")
+            return False
+        return True
+
+    def vw_pick(self):
+        if not self.vw_need_server():
+            return
+        path = filedialog.askopenfilename(title="録音ファイルを選ぶ", filetypes=[
+            ("音声", "*.wav *.mp3 *.m4a *.aac *.flac *.ogg *.opus *.wma *.mp4"), ("すべて", "*.*")])
+        if not path:
+            return
+        name = Path(path).name
+        self.vw_file_var.set(f"{name} を読み込み中…")
+        self.vw_id = None
+
+        def go():
+            data = Path(path).read_bytes()
+            from urllib.parse import quote
+            return self.api.call("POST", f"/api/voicework/upload?filename={quote(name)}", data=data, timeout=600)
+
+        def done(res):
+            self.vw_id, self.vw_total = res["id"], res["duration"]
+            self.vw_file_var.set(f"{name}（{fmt_time(self.vw_total)}{'' if self.vw_total >= 60 else ' 秒'}）")
+            self.vw_start.set("0")
+            self.vw_end.set(fmt_time(min(self.vw_total, 30)))
+            self.vw_clip_var.set("")
+            self.vw_msg.set("")
+
+        def err(e):
+            self.vw_file_var.set("読み込めませんでした")
+            messagebox.showerror(APP_TITLE, f"読み込めませんでした。\n{e}")
+        self.bg(go, done, err)
+
+    def vw_make_clip(self):
+        if not self.vw_need_server():
+            return
+        if not self.vw_id:
+            messagebox.showinfo(APP_TITLE, "先に ① で録音ファイルを選んでください。")
+            return
+        try:
+            start, end = parse_time(self.vw_start.get()), parse_time(self.vw_end.get())
+        except ValueError:
+            messagebox.showerror(APP_TITLE, "開始・終了は 12.5 や 1:30.5 のように入力してください。")
+            return
+        if end <= start:
+            messagebox.showerror(APP_TITLE, "終了は開始より後にしてください。")
+            return
+        self.vw_btn_clip.state(["disabled"])
+        self.vw_clip_var.set("切り出し中…")
+        self.vw_clip_lbl.configure(fg="#777")
+        hdr = {}
+        body = {"start": start, "end": end, "denoise": DENOISE_JA[self.vw_dn.get()]}
+
+        def go():
+            b = self.api.call("POST", f"/api/voicework/{self.vw_id}/clip", body, raw=True, timeout=180,
+                              headers_out=hdr)
+            self.vw_clip_file.write_bytes(b)
+            return float(hdr.get("x-clip-seconds", "0"))
+
+        def done(sec):
+            self.vw_btn_clip.state(["!disabled"])
+            if sec < 5:
+                self.vw_clip_var.set(f"{sec:.1f} 秒 ⚠ 短すぎます（10〜30 秒がおすすめ）")
+                self.vw_clip_lbl.configure(fg="#c0392b")
+            elif sec > 30:
+                self.vw_clip_var.set(f"{sec:.1f} 秒 ⚠ 長めです（10〜30 秒がおすすめ）")
+                self.vw_clip_lbl.configure(fg="#b8860b")
+            else:
+                self.vw_clip_var.set(f"{sec:.1f} 秒")
+                self.vw_clip_lbl.configure(fg="#1e8449")
+            self.stop_sound(refresh=False)
+            self.play_file(self.vw_clip_file)
+
+        def err(e):
+            self.vw_btn_clip.state(["!disabled"])
+            self.vw_clip_var.set("")
+            messagebox.showerror(APP_TITLE, str(e))
+        self.bg(go, done, err)
+
+    def vw_transcribe(self):
+        if not self.vw_need_server():
+            return
+        if not self.vw_id:
+            messagebox.showinfo(APP_TITLE, "先に ① で録音ファイルを選んでください。")
+            return
+        self.vw_btn_asr.state(["disabled"])
+        self.vw_asr_var.set("文字起こし中…（初回は音声認識モデル 約 660MB のダウンロードで数分かかります）")
+
+        def done(res):
+            self.vw_btn_asr.state(["!disabled"])
+            self.vw_asr_var.set("できました。聞き直して、違うところを直してください。")
+            self.vw_text.delete("1.0", "end")
+            self.vw_text.insert("1.0", res["text"])
+
+        def err(e):
+            self.vw_btn_asr.state(["!disabled"])
+            self.vw_asr_var.set("")
+            messagebox.showerror(APP_TITLE, str(e))
+        self.bg(lambda: self.api.call("POST", f"/api/voicework/{self.vw_id}/transcribe", {}, timeout=1000),
+                done, err)
+
+    def vw_make_voice(self, overwrite=False):
+        if not self.vw_need_server():
+            return
+        name = self.vw_name.get().strip()
+        text = self.vw_text.get("1.0", "end").strip()
+        if not self.vw_id:
+            messagebox.showinfo(APP_TITLE, "先に ① で録音ファイルを選んでください。")
+            return
+        if not text:
+            messagebox.showinfo(APP_TITLE, "③ の文字起こしを入れてください。")
+            return
+        if not re.fullmatch(r"[A-Za-z0-9_-]{1,40}", name):
+            messagebox.showinfo(APP_TITLE, "声の名前は半角の英数字・_・- で付けてください（例: myvoice_e）。")
+            return
+        if not self.vw_ok.get():
+            messagebox.showinfo(APP_TITLE, "自分の声、または本人から許可をもらった声のときだけ作れます。\n"
+                                           "そうであれば、チェックを入れてください。")
+            return
+        self.vw_btn_make.state(["disabled"])
+        self.vw_msg.set("声ファイルを作成中…")
+
+        def go():
+            return self.api.call("POST", f"/api/voicework/{self.vw_id}/make",
+                                 {"name": name, "transcript": text, "overwrite": overwrite}, timeout=1000)
+
+        def done(res):
+            self.vw_btn_make.state(["!disabled"])
+            self.vw_msg.set(f"「{name}」を作りました。")
+            if messagebox.askyesno(APP_TITLE, f"「{name}」を作りました。\n\n作成タブで使うには、声の再読み込みが必要です。"
+                                              "今すぐ再読み込みしますか？\n（数分かかります。生成中のテイクは待ちに戻り、あとで続きます）"):
+                self.bg(lambda: self.api.call("POST", "/api/engine/restart", {}),
+                        lambda r: self.vw_msg.set(f"「{name}」を作りました。再読み込み中です（上の表示が「準備OK」になれば使えます）。"))
+
+        def err(e):
+            self.vw_btn_make.state(["!disabled"])
+            self.vw_msg.set("")
+            if "もうあります" in str(e):
+                if messagebox.askyesno(APP_TITLE, f"「{name}」という声はもうあります。上書きしますか？"):
+                    self.vw_make_voice(overwrite=True)
+                return
+            messagebox.showerror(APP_TITLE, f"作れませんでした。\n{e}")
+        self.bg(go, done, err)
 
     # ---- 背景処理（通信は別スレッド、画面の更新は after で） ----
     def bg(self, fn, done=None, err=None):
@@ -544,14 +805,18 @@ class App:
 
         def done(f):
             self.stop_sound(refresh=False)
-            if os.name == "nt":
-                import winsound
-                winsound.PlaySound(str(f), winsound.SND_FILENAME | winsound.SND_ASYNC)
-                dur = self.wav_seconds(f)
-                self.root.after(int(dur * 1000) + 300, lambda: self._ended(tid))
+            self.play_file(f, lambda: self._ended(tid))
             self.playing = tid
             self.force_refresh()
         self.bg(go, done)
+
+    def play_file(self, f: Path, on_end=None):
+        if os.name == "nt":
+            import winsound
+            winsound.PlaySound(None, 0)
+            winsound.PlaySound(str(f), winsound.SND_FILENAME | winsound.SND_ASYNC)
+            if on_end:
+                self.root.after(int(self.wav_seconds(f) * 1000) + 300, on_end)
 
     def _ended(self, tid):
         if self.playing == tid:
